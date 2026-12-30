@@ -41,6 +41,19 @@ in {
         for path in ["/Public", "/Shared/Ada%20Example", "/Backed%20up/Ada%20Example"]:
             assert "note" in listed(path), path
 
+    with subtest("Lookups are encrypted, and survive losing a provider or Unbound"):
+        lookup = lambda name: alpha.execute(f"resolvectl query {name}")[0] == 0
+        unencrypted = lambda: int(re.search(r"packets (\d+)", outside.succeed("nft list counter inet router lookups"))[1])
+        outside.succeed("nft 'add table inet router; add counter inet router lookups; add chain inet router input { type filter hook input priority 0; }'")
+        outside.succeed("nft 'add rule inet router input iifname eth1 meta l4proto { tcp, udp } th dport 53 counter name lookups'")
+        outside.succeed("nft 'add rule inet router input ip daddr { 1.1.1.2, 1.0.0.2 } drop; add rule inet router input ip6 daddr { 2606:4700:4700::1112, 2606:4700:4700::1002 } drop'")
+        until("lookups work without Cloudflare", lambda: lookup("one.example.net"), timeout=30)
+        alpha.succeed("systemctl kill -s KILL unbound")
+        until("lookups work after Unbound is killed", lambda: lookup("two.example.net"), timeout=30)
+        assert unencrypted() == 0, "lookups went to the router"
+        assert lookup("printer.lan") and unencrypted() > 0
+        outside.succeed("nft delete table inet router")
+
     alpha.succeed("echo kept > /data/home/marker")
     deploy("grown")
     reboot(crash=True)

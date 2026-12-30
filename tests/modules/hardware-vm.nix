@@ -13,10 +13,12 @@ in {
     matchConfig.Name = "eth1";
     address = [ "11.0.0.${number}/24" "2a11::${number}/64" ];
     gateway = [ "11.0.0.10" "2a11::10" ];
+    dns = [ "11.0.0.10" ];
+    domains = [ "~lan" ];
   };
+  # The root key outside.py signs with
+  services.unbound.settings.server.trust-anchor-file = "${../outside/dns-root.key}";
   security.pki.certificateFiles = [ ../outside/ca.crt ];
-  # Stubby validates DNSSEC, so it has to trust the test root key
-  services.stubby.settings.dnssec_trust_anchors = "${../outside/dns-root.key}";
   virtualisation = { memorySize = lib.mkDefault 4096; cores = 4; diskSize = 8192; };
   system.stateVersion = lib.trivial.release;
 }

@@ -96,12 +96,9 @@
     wait-online.ignoredInterfaces = [ "lo" ] ++ lib.optional config.services.tailscale.enable "tailscale0";
     networks."10-uplink" = {
       matchConfig.Name = "enp1s0";
-      domains = [ config.site.domain ];
       # TODO: Remove once Hetzner supports router advertisement
       addresses = [ { Address = "${config.site.server.ipv6}::1/64"; } ];
       routes = [ { Gateway = "fe80::1"; GatewayOnLink = true; } ];
-      dns = [ "2606:4700:4700::1111" # Cloudflare
-              "2606:4700:4700::1001" ];
       networkConfig = {
         DHCP = "ipv4";
         IPv6AcceptRA = true;

@@ -1,4 +1,4 @@
-{ config, pkgs, inputs, ... }:
+{ config, lib, pkgs, ... }:
 
 # A bunch of this is lifted from
 # <https://mdleom.com/blog/2020/03/04/caddy-nixos-part-2>
@@ -11,59 +11,47 @@
 
   users.mutableUsers = false;
 
-  # DNS over TLS
-  services.stubby = {
+  # resolved passes everything but names a link claims on to Unbound
+  services.unbound = {
     enable = true;
+    # Fetches it unencrypted at each start
+    enableRootTrustAnchor = false;
     settings = {
-      # ::1 cause error, use 0::1 instead
-      listen_addresses = [ "127.0.0.1" "0::1" ];
-      # https://github.com/getdnsapi/stubby/blob/develop/stubby.yml.example
-      resolution_type = "GETDNS_RESOLUTION_STUB";
-      dns_transport_list = [ "GETDNS_TRANSPORT_TLS" ];
-      tls_authentication = "GETDNS_AUTHENTICATION_REQUIRED";
-      tls_query_padding_blocksize = 128;
-      idle_timeout = 10000;
-      round_robin_upstreams = 1;
-      tls_min_version = "GETDNS_TLS1_3";
-      dnssec = "GETDNS_EXTENSION_TRUE";
-      upstream_recursive_servers = [
-        {address_data = "1.1.1.2"; # .2 is the malware-blocked version
-         tls_auth_name = "cloudflare-dns.com";}
-        {address_data = "1.0.0.2";
-         tls_auth_name = "cloudflare-dns.com";}
-        {address_data = "2606:4700:4700::1112";
-         tls_auth_name = "cloudflare-dns.com";}
-        {address_data = "2606:4700:4700::1002";
-         tls_auth_name = "cloudflare-dns.com";}
-        {address_data = "9.9.9.9";
-         tls_auth_name = "dns.quad9.net";}
-        {address_data = "149.112.112.112";
-         tls_auth_name = "dns.quad9.net";}
-        {address_data = "2620:fe::fe";
-         tls_auth_name = "dns.quad9.net";}
-        {address_data = "2620:fe::9";
-         tls_auth_name = "dns.quad9.net";}
-      ];
+      server = {
+        trust-anchor-file = lib.mkDefault "${pkgs.dns-root-data}/root.key";
+        prefetch = true;
+        serve-expired = true;
+        # How long a name looked up before it exists stays unresolvable
+        cache-max-negative-ttl = 5;
+      };
+      forward-zone = [ {
+        name = ".";
+        forward-tls-upstream = true;
+        forward-addr = [
+          "2606:4700:4700::1112@853#cloudflare-dns.com"
+          "2606:4700:4700::1002@853#cloudflare-dns.com"
+          "1.1.1.2@853#cloudflare-dns.com"
+          "1.0.0.2@853#cloudflare-dns.com"
+          "2620:fe::fe@853#dns.quad9.net"
+          "2620:fe::9@853#dns.quad9.net"
+          "9.9.9.9@853#dns.quad9.net"
+          "149.112.112.112@853#dns.quad9.net"
+        ];
+      } ];
     };
   };
-  # If started earlier, it may connect from the mesh address, and lookups hang for minutes
-  systemd.services.stubby = {
-    wants = [ "network-online.target" ];
-    after = [ "network-online.target" ];
-  };
-  networking.nameservers = ["::1" "127.0.0.1"];
   services.resolved = {
     enable = true;
-    # Otherwise a name looked up before its record exists stays unresolvable for the zone's negative TTL
-    settings.Resolve.Cache = "no-negative";
-    # In case stubby is unresponsive
-    settings.Resolve.fallbackDns = [
-      "2606:4700:4700::1112"
-      "2606:4700:4700::1002"
-      "1.1.1.2"
-      "1.0.0.2"
-    ];
+    settings.Resolve = {
+      # Otherwise servers from DHCP are used too
+      Domains = [ "~." ];
+      FallbackDNS = [ ];
+    };
   };
+  systemd.services.unbound.serviceConfig.RestartSec = lib.mkForce "1s";
+  site.status.units = [ { id = "unbound"; name = "Unbound"; unit = "unbound.service"; } ];
+  # time.cloudflare.com by address, as a wrong clock stops DNS over TLS
+  services.timesyncd.servers = config.networking.timeServers ++ [ "162.159.200.1" ];
 
   networking.nftables.enable = true;
 
