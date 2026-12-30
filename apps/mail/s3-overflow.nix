@@ -5,30 +5,31 @@
 # Stalwart is the primary Garage's client itself.
 
 let
-  inherit (config.site) databases ports;
-  this-host = config.site.server.host;
-  package = pkgs.callPackage ./packages/s3-overflow.nix { };
-  garage = config.site.mail.garage;
+  app = config.site.apps.mail;
   user = "s3-overflow";
-  mail-ports = config.site.apps.mail.ports;
-  inherit (config.site.mail) storage;
-  status-listen = "127.0.0.1:${toString mail-ports.s3-gateway-status.port}";
   max-object-bytes = 268435456;
+  reserve-bytes = 536870912;
   store-timeouts = { connect-seconds = 10; stall-seconds = 30; };
   # The slowest link a blob may cross
   slowest-link-bytes-per-second = 2000000;
-  spills = config.site.mail.storage.overflow != { };
-  # Seconds for the largest PUT to cross the slowest link so many times, waiting out each store's timeouts
+  inherit (config.site) databases ports;
+  inherit (config.site.mail) garage storage;
+  this-host = config.site.server.host;
+  package = pkgs.callPackage ./packages/s3-overflow.nix { };
+  status-listen = "127.0.0.1:${toString app.ports.s3-gateway-status.port}";
+  spills = storage.overflow != { };
+  cache-bytes = storage.cache-bytes.${this-host} or null;
+  # The longest the largest PUT can take to cross the slowest link this many times, timeouts included
   crossing-seconds = times: (times * max-object-bytes + slowest-link-bytes-per-second - 1) / slowest-link-bytes-per-second
     + times * (store-timeouts.connect-seconds + store-timeouts.stall-seconds);
   blob-store = if spills then {
-    endpoint = "http://127.0.0.1:${toString mail-ports.s3-gateway.port}";
+    endpoint = "http://127.0.0.1:${toString app.ports.s3-gateway.port}";
     bucket = "mail";
     inherit (garage.primary) region;
     access-key-id = site-lib.read-companion "keys/s3-overflow-client.id";
-    secret = config.site.apps.mail.secrets.s3-overflow-client;
+    secret = app.secrets.s3-overflow-client;
     inherit max-object-bytes;
-    # it may try the primary, then spill to the overflow
+    # It may try the primary, then spill to the overflow
     timeout-seconds = crossing-seconds 2;
   } else {
     endpoint = garage.primary.endpoint this-host;
@@ -36,17 +37,8 @@ let
     inherit max-object-bytes;
     timeout-seconds = crossing-seconds 1;
   };
-  # The volume's budget holds a full overflow replica, the whole cache and the reserve
-  caches = lib.mapAttrs (_: target-bytes: {
-    dir = "/var/lib/s3-overflow";
-    inherit target-bytes;
-    reserve-bytes = 536870912;
-    volume = "/var/lib";
-  }) storage.cache-bytes;
-  cache = lib.mapNullable (c: c // { budget-bytes = garage.overflow.quota-bytes + c.target-bytes + c.reserve-bytes; })
-    (caches.${this-host} or null);
   secrets = {
-    client = config.site.apps.mail.secrets.s3-overflow-client;
+    client = app.secrets.s3-overflow-client;
     primary = garage.primary.secret;
     overflow = garage.overflow.secret;
   } // lib.optionalAttrs databases.replicated {
@@ -72,15 +64,16 @@ let
     primary = store "primary";
     # Without this the bound is budget − reserve, beyond the bucket's quota
     overflow = store "overflow" // { max_bytes = garage.overflow.quota-bytes; };
-    cache = if cache == null then { target_bytes = 0; } else {
-      inherit (cache) dir;
-      target_bytes = cache.target-bytes;
+    cache = if cache-bytes == null then { target_bytes = 0; } else {
+      dir = "/var/lib/s3-overflow";
+      target_bytes = cache-bytes;
     };
-  } // lib.optionalAttrs (cache != null) {
+  } // lib.optionalAttrs (cache-bytes != null) {
     storage = {
-      budget_bytes = cache.budget-bytes;
-      reserve_bytes = cache.reserve-bytes;
-      inherit (cache) volume;
+      volume = "/var/lib";
+      # The volume also holds a full overflow replica
+      budget_bytes = garage.overflow.quota-bytes + cache-bytes + reserve-bytes;
+      reserve_bytes = reserve-bytes;
     };
   } // lib.optionalAttrs databases.replicated {
     coordination = {
@@ -146,7 +139,7 @@ in {
         RuntimeDirectoryMode = "0700";
         IPAddressDeny = "any";
         IPAddressAllow = [ "localhost" "${config.site.mesh.subnet}/64" ];
-      } // lib.optionalAttrs (cache != null) {
+      } // lib.optionalAttrs (cache-bytes != null) {
         StateDirectory = "s3-overflow";
         StateDirectoryMode = "0700";
       };

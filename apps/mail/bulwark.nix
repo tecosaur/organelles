@@ -3,12 +3,9 @@
 let
   app = config.site.apps.mail;
   inherit (config.site) domain;
+  inherit (config.site.mail) oidc;
   hostname = app.domain;
   stalwart = config.site.upstream app;
-  bulwark-port = app.ports.bulwark.port;
-  # Next.js spells any loopback address localhost in a middleware rewrite, and proxies one not
-  # at its own origin, which behind Caddy means to itself over https: so it listens as localhost
-  bulwark = "localhost:${toString bulwark-port}";
   # Stalwart's HTTP routes in 1.3.1. Under /api, Bulwark has its own
   # /api/account/* and /api/auth/*, so of those only Stalwart's exact paths.
   stalwart-paths = [
@@ -47,8 +44,10 @@ in {
   config = lib.mkIf config.site.databases.may-serve {
     services.bulwark = {
       enable = true;
+      # Not 127.0.0.1: Next.js rewrites that to localhost, then takes it for another origin and
+      # proxies to itself over https
       hostname = "localhost";
-      port = bulwark-port;
+      port = app.ports.bulwark.port;
       updateCheck.enabled = false;
       telemetry.enabled = false;
       settings = {
@@ -57,10 +56,10 @@ in {
           enabled = true;
           # Stalwart knows only Authelia's tokens and app passwords
           only = true;
-          clientId = config.site.mail.oidc.bulwark-client;
-          clientSecretFile = app.auth.clients.${config.site.mail.oidc.bulwark-client}.secret.credential;
-          issuerUrl = config.site.mail.oidc.issuer;
-          scopes = "openid profile ${config.site.mail.oidc.account-claim} offline_access";
+          clientId = oidc.bulwark-client;
+          clientSecretFile = app.auth.clients.${oidc.bulwark-client}.secret.credential;
+          issuerUrl = oidc.issuer;
+          scopes = "openid profile ${oidc.account-claim} offline_access";
         };
         # Shared by both hosts, so a sign-in survives a switch between them
         sessionSecretFile = app.secrets.bulwark-session.credential;
@@ -81,7 +80,7 @@ in {
         }
         ${to-stalwart (stalwart-paths ++ autoconfig-paths)}
         handle {
-            reverse_proxy ${bulwark}
+            reverse_proxy localhost:${toString app.ports.bulwark.port}
         }
       '';
       "mta-sts.${domain}".extraConfig = ''

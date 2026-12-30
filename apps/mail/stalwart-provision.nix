@@ -21,10 +21,8 @@ let
     require "include";
     include :global "${filing-script}";
   '';
-  # Every listed account's active script, including the global filing script,
-  # named for its content so a current stub is recognised without its blob
+  # Named for its content, so a current stub is recognised without reading its blob
   stub-name = "${filing-script}-${builtins.substring 0 12 (builtins.hashString "sha256" stub-script)}";
-  stub = pkgs.writeText "sieve-stub" stub-script;
   retract = pkgs.writeShellApplication {
     name = "stalwart-retract";
     runtimeInputs = with pkgs; [ coreutils curl jq cli ];
@@ -204,7 +202,7 @@ pkgs.writeShellApplication {
     fi
     accounts=(${lib.escapeShellArgs (map (account: account.canonical) addressing.accounts)})
     for account in "''${accounts[@]}"; do
-      install_sieve_stub "$account" ${stub-name} ${stub}
+      install_sieve_stub "$account" ${stub-name} ${pkgs.writeText "sieve-stub" stub-script}
     done
   '';
 }

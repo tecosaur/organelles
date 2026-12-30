@@ -45,6 +45,7 @@ addressing:
   mta-sts,
 }:
 let
+  noreply-interval-seconds = 604800;
   inherit (lib) concatStringsSep filter optional optionals;
   inherit (addressing) accounts;
   hosted = addressing.domains;
@@ -63,13 +64,11 @@ let
     local = lib.head parts;
     domain = lib.last parts;
   };
-  by-specificity = lib.sort (a: b: lib.stringLength a > lib.stringLength b);
+  # So a nested domain's catcher or signing key wins over its parent's
+  most-specific-first = lib.sort (a: b: lib.stringLength a.name > lib.stringLength b.name);
   filing = map (d: d.name) (filter (d: d.files) hosted);
-  # Most specific first, so a nested domain's catcher wins
-  subdomain-catchers = lib.sort (a: b: lib.stringLength a.name > lib.stringLength b.name)
-    (filter (d: d.catch-subdomains != null) hosted);
-  # Most specific first, so a sending domain beneath another signs with its own key
-  dkim-domains = by-specificity (map (d: d.name) (filter (d: d.signs) hosted));
+  subdomain-catchers = most-specific-first (filter (d: d.catch-subdomains != null) hosted);
+  dkim-domains = map (d: d.name) (most-specific-first (filter (d: d.signs) hosted));
   # Routing: a result without "@" leaves the recipient alone, and mail domains keep their own addresses
   label = "split_once(rcpt_domain, '.')[0]";
   rewrite = [
@@ -103,8 +102,6 @@ let
         (filter (account: catch-clauses account != [ ]) accounts);
     in if clauses == [ ] then "true" else "!(${concatStringsSep " || " clauses})";
   from-apps = "local_port == ${toString submission-port}";
-  app-sender = if app-senders == [ ] then "false"
-    else concatStringsSep " || " (map (address: "sender == ${quote address}") app-senders);
   # The envelope alone would let an app's mail, signed for the site, claim to be from anyone;
   # every From address must be its sender, which isSenderAllowed holds to the app's own
   app-from-script = "app-from";
@@ -115,8 +112,7 @@ let
       reject "550 5.7.1 An app's mail must be from its own sender address";
     }
   '';
-  # A reply to an app's mail is answered weekly per sender and dropped; anything else is refused
-  noreply-interval-seconds = 604800;
+  # A reply to an app's mail is dropped, and its sender told so once a week; anything else is refused
   arriving-script = "arriving";
   arriving-sieve = ''
     require ["envelope", "envelope-dsn", "variables", "enotify", "reject", "editheader", "regex", "vnd.stalwart.expressions"];
@@ -418,8 +414,11 @@ let
       require = expression [ { condition = from-apps; value = "false"; } ] "local_port != 25";
     })
     (update "MtaStageMail" {
-      isSenderAllowed = expression [ { condition = from-apps; value = app-sender; } ]
-        "!is_empty(authenticated_as) || !key_exists('spam-block', sender_domain)";
+      isSenderAllowed = expression [ {
+        condition = from-apps;
+        value = if app-senders == [ ] then "false"
+          else concatStringsSep " || " (map (address: "sender == ${quote address}") app-senders);
+      } ] "!is_empty(authenticated_as) || !key_exists('spam-block', sender_domain)";
     })
     # Stalwart's default throttles, sparing apps' mail, which all arrives from Caddy
     (upsert "MtaInboundThrottle" [ "description" ] (lib.mapAttrs (_: throttle: throttle // {

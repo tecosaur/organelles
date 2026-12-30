@@ -5,46 +5,25 @@
 
 let
   app = config.site.apps.mail;
-  inherit (config.site) databases domain ports;
-  inherit (config.site.mail) blob-store oidc relay;
-  this-host = config.site.server.host;
-  package = pkgs.stalwart_1;
-  cli = pkgs.stalwart-cli;
   user = "stalwart";
   hostname = app.domain;
   log-dir = "/var/log/stalwart";
-  public-ports = lib.mapAttrs (_: listener: listener.port) (lib.filterAttrs (_: listener: listener.exposure == "public") app.ports);
   # Stalwart's default
   max-message-bytes = 104857600;
-  inherit (config.site.mail) addressing;
   filing-script = "filing";
-  dkim-domains = map (d: d.name) (lib.filter (d: d.signs) addressing.domains);
   dkim-selector = "stalwart";
-  dkim-record = name: site-lib.read-companion "keys/dkim-${name}.txt";
+  mta-sts = { mode = "enforce"; max-age-seconds = 86400; mx = [ hostname ]; };
+  inherit (config.site) databases domain ports;
+  inherit (config.site.mail) addressing blob-store oidc relay;
+  this-host = config.site.server.host;
+  package = pkgs.stalwart_1;
+  cli = pkgs.stalwart-cli;
+  public-ports = lib.mapAttrs (_: listener: listener.port) (lib.filterAttrs (_: listener: listener.exposure == "public") app.ports);
+  dkim-domains = map (d: d.name) (lib.filter (d: d.signs) addressing.domains);
   credential = secret: secret.credentials.stalwart;
   file = secret: { "@type" = "File"; filePath = credential secret; };
   auth-domain = lib.removePrefix "https://" oidc.issuer;
-  mail-host = "${hostname}.";
-  # Inbound MTA-STS (RFC 8461), which Stalwart serves. The TXT id need only change with the
-  # policy, and Stalwart's own is an unstable Rust hash, so it is derived from this instead.
-  mta-sts = { mode = "enforce"; max-age-seconds = 86400; mx = [ hostname ]; };
-  mta-sts-id = builtins.substring 0 16 (builtins.hashString "sha256" (builtins.toJSON mta-sts));
   record = name: type: value: { inherit name type value; };
-  mx-names = [ "@" "*" "www" ];
-  # TXT data stays unquoted: each adapter splits it into strings itself
-  stalwart-dkim = lib.concatLists (lib.mapAttrsToList (sending-domain: key:
-    let fqdn = "${key.selector}._domainkey.${sending-domain}";
-    in lib.optional (lib.hasSuffix ".${domain}" fqdn)
-      (record (lib.removeSuffix ".${domain}" fqdn) "TXT" key.record))
-    config.site.mail.dkim);
-  # SRV ports are Stalwart's public listeners, and Caddy's for JMAP
-  client-srv = lib.mapAttrsToList (name: port: record name "SRV" "0 1 ${toString port} ${mail-host}") {
-    "_imaps._tcp" = 993;
-    "_submissions._tcp" = 465;
-    "_jmap._tcp" = 443;
-  };
-  app-senders = lib.mapAttrsToList (name: _: config.site.mail.connections.${name}.from)
-    (lib.filterAttrs (_: app: app.mail != null && app.mail.sender != null) config.site.apps);
   settings = pkgs.writeText "stalwart-settings.ndjson" (import ./stalwart-settings.nix { inherit lib; } addressing {
     inherit domain hostname public-ports dkim-selector max-message-bytes filing-script log-dir mta-sts;
     mesh-address = config.site.mesh.addresses.${this-host};
@@ -77,7 +56,8 @@ let
     dkim-keys = lib.genAttrs dkim-domains (name: credential app.secrets."dkim-${name}");
     http-port = app.port;
     submission-port = app.ports.submission-mesh.port;
-    inherit app-senders;
+    app-senders = lib.mapAttrsToList (name: _: config.site.mail.connections.${name}.from)
+      (lib.filterAttrs (_: app: app.mail != null && app.mail.sender != null) config.site.apps);
     inherit (config.site.mail) contact;
     web-ui = { bundle = "file://${package.webui}/webui.zip"; client-id = oidc.web-ui-client; };
     relay = if relay == null then null else {
@@ -143,17 +123,28 @@ let
   };
 in {
   config = lib.mkMerge [ {
-    site.mail.dkim = lib.genAttrs dkim-domains (name: { selector = dkim-selector; record = dkim-record name; });
+    site.mail.dkim = lib.genAttrs dkim-domains (name: { selector = dkim-selector; record = site-lib.read-companion "keys/dkim-${name}.txt"; });
     site.meilisearch.keys.stalwart = [ "st_*" ];
+    # TXT data stays unquoted: each adapter splits it into strings itself
     site.dns.records =
-      map (name: record name "MX" "10 ${mail-host}") mx-names
+      map (name: record name "MX" "10 ${hostname}.") [ "@" "*" "www" ]
       ++ [
         (record "@" "TXT" "v=spf1 ${if relay == null then "mx" else relay.spf} ~all")
         (record "_dmarc" "TXT" "v=DMARC1; p=reject")
-        (record "_mta-sts" "TXT" "v=STSv1; id=${mta-sts-id}")
+        # The id need only change with the policy; Stalwart's own is a Rust hash, which isn't stable
+        (record "_mta-sts" "TXT" "v=STSv1; id=${builtins.substring 0 16 (builtins.hashString "sha256" (builtins.toJSON mta-sts))}")
       ]
-      ++ stalwart-dkim
-      ++ client-srv
+      ++ lib.concatLists (lib.mapAttrsToList (sending-domain: key:
+        let fqdn = "${key.selector}._domainkey.${sending-domain}";
+        in lib.optional (lib.hasSuffix ".${domain}" fqdn)
+          (record (lib.removeSuffix ".${domain}" fqdn) "TXT" key.record))
+        config.site.mail.dkim)
+      # Ports that Stalwart listens on publicly, and Caddy's for JMAP
+      ++ lib.mapAttrsToList (name: port: record name "SRV" "0 1 ${toString port} ${hostname}.") {
+        "_imaps._tcp" = 993;
+        "_submissions._tcp" = 465;
+        "_jmap._tcp" = 443;
+      }
       ++ lib.optionals (relay != null) relay.records;
   } (lib.mkIf databases.may-serve {
     assertions = [

@@ -11,7 +11,6 @@ let
   names = attrNames domains;
   expand = user: domain: lib.replaceStrings [ "{user}" "{domain}" ] [ user domain ];
   domain-of = address: lib.last (lib.splitString "@" address);
-  local-of = address: head (lib.splitString "@" address);
   logins = unique (concatMap (d: domains.${d}.users) names);
   domains-listing = user: filter (d: elem user domains.${d}.users) names;
   # The first is the canonical address, which names the account
@@ -19,7 +18,6 @@ let
   canonical = user: head (addresses-of user);
   domains-with = option: filter (d: domains.${d}.${option} != null) names;
   domains-where = role: user: filter (d: domains.${d}.${role} == user) (domains-with role);
-  filing-domains = domains-with "filing";
   group-domains = domains-with "group";
   claims = concatMap (user: map (address: { inherit address user; }) (addresses-of user)) logins;
   errors =
@@ -44,7 +42,7 @@ let
     # {user}.{domain} of each address it can file at), and anything beneath others
     catches = {
       domains = domains-where "catch-all" user
-        ++ map (a: "${local-of a}.${domain-of a}") (filter (a: elem (domain-of a) filing-domains) (addresses-of user));
+        ++ map (lib.replaceStrings [ "@" ] [ "." ]) (filter (a: elem (domain-of a) (domains-with "filing")) (addresses-of user));
       subdomains-of = domains-where "catch-subdomains" user;
     };
   };

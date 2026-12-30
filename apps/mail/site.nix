@@ -4,10 +4,9 @@ let
   inherit (lib) types mkOption;
   # Lowercase and quote-free, so values drop straight into Stalwart's and Authelia's expressions
   login = types.strMatching "[a-z0-9][a-z0-9_-]*";
-  capacities = description: mkOption { type = types.attrsOf types.ints.positive; inherit description; };
   # Without domains there is no mail server, only modules/mail-relay.nix
   hosted = config.site.mail.domains != { };
-  # Blobs spill to an overflow cluster through a gateway, which is then the primary's client in Stalwart's stead
+  # With an overflow, Stalwart stores blobs through the S3 gateway, which is then the primary's client
   spills = config.site.mail.storage.overflow != { };
   blob-client = if spills then "s3-overflow" else "stalwart";
   domain.options = {
@@ -70,7 +69,7 @@ in {
     proxyable = false; # mail clients connect to its name too
     port = 8460;
     proxy = false;
-    # each query of Stalwart's goes to the primary, so a request had best go beside it
+    # Stalwart sends every query to the primary, so requests are fastest served beside it
     prefersPrimary = true;
     branding = {
       "/favicon.ico" = "mail/stalwart/favicon.ico";
@@ -329,8 +328,10 @@ in {
       '';
     };
     storage = {
-      primary = capacities "The primary Garage's hosts, by the bytes each offers. Each holds every blob." // {
+      primary = mkOption {
+        type = types.attrsOf types.ints.positive;
         default = { };
+        description = "The primary Garage's hosts, by the bytes each offers. Each holds every blob.";
         apply = capacity: if capacity != { } then capacity
           else if hosted then throw "site.mail.storage.primary is empty; set it to a host that stores mail and the number of bytes it may use"
           else if config.site.apps.mail.enabled then throw "site.mail.domains is empty; add site.mail.domains.\"${config.site.domain}\", or remove the mail app"

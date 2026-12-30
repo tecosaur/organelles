@@ -7,34 +7,31 @@
 # bulk volume where there is one.
 
 let
-  inherit (lib) attrNames length mapAttrs;
+  app = config.site.apps.mail;
+  region = "garage";
+  meta-dir = "/var/lib/garage/meta";
+  inherit (lib) attrNames length;
+  inherit (config.site.mail) storage;
   this-host = config.site.server.host;
   package = pkgs.garage_2;
-  region = "garage";
-  inherit (config.site.mail) storage;
-  ports = config.site.apps.mail.ports;
-  address = host: config.site.mesh.addresses.${host};
   sidecar = name: site-lib.read-companion "keys/${name}";
   node-id = host: sidecar "garage-node-${host}.pub";
-  cluster-of = capacity-bytes: {
-    inherit capacity-bytes;
-    # Every node holds a copy
-    replication-factor = length (attrNames capacity-bytes);
-  };
   clusters = lib.filterAttrs (_: cluster: cluster.capacity-bytes != { }) {
-    primary = cluster-of storage.primary // {
+    primary = {
+      capacity-bytes = storage.primary;
       head-host = storage.heads.primary;
       db-engine = "sqlite";
-      ports = { s3 = ports.garage-primary-s3.port; rpc = ports.garage-primary-rpc.port; };
+      ports = { s3 = app.ports.garage-primary-s3.port; rpc = app.ports.garage-primary-rpc.port; };
       bucket = "mail";
       quota-bytes = null;
       key = { name = "mail-primary"; id = sidecar "garage-mail-primary.id"; };
     };
-    overflow = cluster-of storage.overflow // {
+    overflow = {
+      capacity-bytes = storage.overflow;
       head-host = storage.heads.overflow;
       # Each node can rebuild LMDB from the other after an unclean shutdown
       db-engine = "lmdb";
-      ports = { s3 = ports.garage-overflow-s3.port; rpc = ports.garage-overflow-rpc.port; };
+      ports = { s3 = app.ports.garage-overflow-s3.port; rpc = app.ports.garage-overflow-rpc.port; };
       bucket = "mail-overflow";
       quota-bytes = storage.overflow-quota-bytes;
       key = { name = "mail-overflow"; id = sidecar "garage-mail-overflow.id"; };
@@ -44,11 +41,8 @@ let
   this-cluster-name = lib.findFirst (name: lib.elem this-host (hosts-of clusters.${name})) null (attrNames clusters);
   cluster = clusters.${this-cluster-name};
   is-meshed = length (hosts-of cluster) > 1;
-  rpc-addr = host:
-    if is-meshed then "[${address host}]:${toString cluster.ports.rpc}"
-    else "127.0.0.1:${toString cluster.ports.rpc}";
-  meta-dir = "/var/lib/garage/meta";
-  rpc-secret = if is-meshed then config.site.apps.mail.secrets."garage-${this-cluster-name}-rpc".decrypted else "${meta-dir}/rpc_secret";
+  rpc-addr = host: "${if is-meshed then "[${config.site.mesh.addresses.${host}}]" else "127.0.0.1"}:${toString cluster.ports.rpc}";
+  rpc-secret = if is-meshed then app.secrets."garage-${this-cluster-name}-rpc".decrypted else "${meta-dir}/rpc_secret";
   # node_key is libsodium's 64-byte ed25519 secret key; the CLI reads the node ID from node_key.pub
   install-node-key = pkgs.writeShellScript "garage-node-key" ''
     set -euo pipefail
@@ -129,11 +123,11 @@ in {
   options.site.mail.garage = lib.mkOption {
     type = lib.types.attrsOf lib.types.raw;
     readOnly = true;
-    default = mapAttrs (_: c: {
+    default = lib.mapAttrs (_: c: {
       inherit (c) bucket quota-bytes;
       inherit region;
       access-key-id = c.key.id;
-      secret = config.site.apps.mail.secrets."garage-${c.key.name}";
+      secret = app.secrets."garage-${c.key.name}";
       endpoint = host: if lib.elem host (hosts-of c)
         then "http://127.0.0.1:${toString c.ports.s3}"
         else "http://${c.head-host}.internal:${toString c.ports.s3}";
@@ -155,7 +149,7 @@ in {
         enable = true;
         inherit package;
         settings = {
-          replication_factor = cluster.replication-factor;
+          replication_factor = length (hosts-of cluster);
           consistency_mode = "consistent";
           db_engine = cluster.db-engine;
           metadata_dir = meta-dir;
