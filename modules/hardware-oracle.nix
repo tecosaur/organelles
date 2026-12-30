@@ -137,8 +137,7 @@
 # Once it boots, the first deploy from this flake replaces that bootstrap
 # configuration with this module; lustration only ever happens once. Make
 # that deploy by address, as root, without rollback:
-#
-#   deploy .#<host> --hostname <ip> --ssh-user root --magic-rollback false --auto-rollback false
+# `deploy .#<host> --hostname <ip> --ssh-user root --magic-rollback false --auto-rollback false`
 #
 # The host's record doesn't exist until its dns-pooler first runs, and its
 # admin user until this deploy creates it. Rollback can't work yet either:
