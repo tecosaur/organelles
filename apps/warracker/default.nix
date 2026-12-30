@@ -36,7 +36,7 @@ in {
         oidc_provider_name = "authelia";
         oidc_issuer_url = config.site.apps.authelia.url;
         oidc_scope = "openid email profile groups";
-        oidc_admin_group = "admin";
+        oidc_admin_group = app.groups.admin;
       };
       OIDC_CLIENT_SECRET_FILE = app.auth.clients.warracker.secret.credential;
       SMTP_HOST = config.site.mail.connections.warracker.host;
