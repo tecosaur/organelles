@@ -12,13 +12,6 @@ let
   site-groups = lib.unique (lib.concatMap checked-groups (lib.filter (app: app.enabled) (lib.attrValues config.site.apps))
     ++ lib.filter (group: group != null) (lib.mapAttrsToList (_: domain: domain.group) config.site.mail.domains)
     ++ app.standalone-groups);
-  sync-groups = pkgs.writeShellApplication {
-    name = "lldap-sync-groups";
-    runtimeInputs = [ pkgs.curl pkgs.jq ];
-    # GraphQL and jq variables are single-quoted on purpose
-    excludeShellChecks = [ "SC2016" ];
-    text = builtins.readFile ./sync-groups.sh;
-  };
 in {
   site.apps.lldap.enabled = true;
 
@@ -40,12 +33,12 @@ in {
   };
 
   systemd.services.lldap = {
-    # The primary, from primary-env: LLDAP's ORM needs a host in the URL, so libpq's variables cannot supply it
+    # LLDAP ignores libpq's variables, which primary-env sets, so the URL has to include the host
     script = lib.mkBefore ''
       export LLDAP_DATABASE_URL="postgresql://${lldap-user}@$PGHOST:$PGPORT/${lldap-user}"
     '';
     serviceConfig = {
-      # started before it listens, which Authelia's startup check would beat
+      # Otherwise it counts as started before it listens, and Authelia's startup check fails
       ExecStartPost = pkgs.writeShellScript "lldap-listening" ''
         until (: </dev/tcp/localhost/${toString app.ports.ldap.port}) 2>/dev/null; do
           kill -0 "$MAINPID" || exit 1 # it exited, and is to be restarted rather than waited for
@@ -57,7 +50,7 @@ in {
     };
   };
 
-  # Groups follow the site; memberships stay LLDAP's own
+  # Only the groups: who is in them is set in LLDAP
   systemd.services.lldap-groups = {
     description = "Sync LLDAP's groups with those the site names";
     wantedBy = [ "lldap.service" ];
@@ -72,7 +65,13 @@ in {
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = lib.getExe sync-groups;
+      ExecStart = lib.getExe (pkgs.writeShellApplication {
+        name = "lldap-sync-groups";
+        runtimeInputs = [ pkgs.curl pkgs.jq ];
+        # GraphQL and jq variables are single-quoted on purpose
+        excludeShellChecks = [ "SC2016" ];
+        text = builtins.readFile ./sync-groups.sh;
+      });
       DynamicUser = true;
     };
   };

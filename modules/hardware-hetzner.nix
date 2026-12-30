@@ -1,4 +1,4 @@
-{ config, pkgs, modulesPath, ... }:
+{ config, lib, pkgs, modulesPath, ... }:
 
 {
   nixpkgs.hostPlatform = "x86_64-linux";
@@ -93,8 +93,7 @@
 
   systemd.network = {
     enable = true;
-    wait-online.ignoredInterfaces =
-      [ "lo" ] ++ (if config.services.tailscale.enable then [ "tailscale0" ] else []);
+    wait-online.ignoredInterfaces = [ "lo" ] ++ lib.optional config.services.tailscale.enable "tailscale0";
     networks."10-uplink" = {
       matchConfig.Name = "enp1s0";
       domains = [ config.site.domain ];

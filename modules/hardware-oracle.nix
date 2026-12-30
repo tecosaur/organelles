@@ -148,7 +148,7 @@
 # `/old-root` then holds Ubuntu, to delete. For a later release, change
 # `CHANNEL`.
 
-{ config, modulesPath, ... }:
+{ config, lib, modulesPath, ... }:
 
 {
   imports = [ (modulesPath + "/profiles/qemu-guest.nix") ];
@@ -195,8 +195,7 @@
 
   systemd.network = {
     enable = true;
-    wait-online.ignoredInterfaces =
-      [ "lo" ] ++ (if config.services.tailscale.enable then [ "tailscale0" ] else []);
+    wait-online.ignoredInterfaces = [ "lo" ] ++ lib.optional config.services.tailscale.enable "tailscale0";
     # the public address is NATed onto this private one; IPv6, if the
     # virtual network has a prefix, arrives on the interface itself
     networks."10-uplink" = {

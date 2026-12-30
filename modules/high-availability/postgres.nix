@@ -23,7 +23,7 @@ let
     SELECT 'CREATE ROLE "${role}" LOGIN'
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${role}') \gexec
   '') probe-roles
-  # a durable commit waits for a standby's write, not its disk sync, which on the nearest is slow
+  # remote_write waits for a standby to write, not sync to disk, which is slow on the nearest one
   + lib.concatStrings (lib.mapAttrsToList (db: { local-commits, ... }: ''
     SELECT 'CREATE ROLE "${db}" LOGIN'
       WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${db}') \gexec
@@ -33,11 +33,9 @@ let
     ALTER ROLE "${db}" SET synchronous_commit = ${if local-commits then "local" else "remote_write"};
   '') config.site.databases.postgres));
   patroni-api = "http://${address this-host}:${toString ports.patroni.port}";
-  serves = pkgs.writeShellScript "postgresql-ha-serves" ''
-    grep -qx 'DB_SERVING=${this-host}' ${primary-env}
-  '';
+  rank = lib.lists.findFirstIndex (h: h == this-host) (lib.length preference) preference;
   # The members a leader here hands over to, once one has streamed for failback-minutes
-  ahead = lib.take (lib.lists.findFirstIndex (h: h == this-host) (lib.length preference) preference) preference;
+  ahead = lib.take rank preference;
   trackers = lib.unique (cfg.track-primary ++ cfg.follow-primary);
 in {
   config = lib.mkIf (config.site.databases.replicated && lib.elem this-host members) (lib.mkMerge [ {
@@ -138,7 +136,7 @@ in {
         };
         # Promotable, so its acknowledgements count: a member outside the preference leads only
         # when none in it can, and then until failback
-        tags.failover_priority = 1 + lib.length preference - lib.lists.findFirstIndex (h: h == this-host) (lib.length preference) preference;
+        tags.failover_priority = 1 + lib.length preference - rank;
       };
     };
 
@@ -265,7 +263,9 @@ in {
       partOf = [ "postgresql-ha-serving.target" ];
       requires = [ "postgresql-ha-setup.service" ];
       after = [ "postgresql-ha-setup.service" ];
-      serviceConfig.ExecCondition = serves;
+      serviceConfig.ExecCondition = pkgs.writeShellScript "postgresql-ha-serves" ''
+        grep -qx 'DB_SERVING=${this-host}' ${primary-env}
+      '';
     });
   } {
     systemd.services = lib.genAttrs trackers (_: {

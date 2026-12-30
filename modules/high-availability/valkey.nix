@@ -10,10 +10,9 @@ let
   this-host = config.site.server.host;
   package = pkgs.valkey;
   address = host: config.site.mesh.addresses.${host};
-  quorum = lib.length voters / 2 + 1;
   # replica-priority: lower is promoted first, 0 never, and 1 marks the serving host
-  priority = host: if lib.elem host preference
-    then 100 + lib.lists.findFirstIndex (h: h == host) 0 preference
+  priority = if lib.elem this-host preference
+    then 100 + lib.lists.findFirstIndex (h: h == this-host) 0 preference
     else 0;
   # Prints "<address> <port>" of the master: the Sentinels' answer, else a
   # member already acting as one, else the preferred primary
@@ -34,7 +33,7 @@ let
     dir /var/lib/valkey-ha
     appendonly yes
     replica-announce-ip ${address this-host}
-    replica-priority ${toString (priority this-host)}
+    replica-priority ${toString priority}
     min-replicas-to-write 1
     min-replicas-max-lag 10
   '';
@@ -103,7 +102,7 @@ in {
           while :; do
             # absent until Patroni has a leader
             serving=$(sed -n 's/^DB_SERVING=//p' ${config.site.databases.servers.primary-env} 2>/dev/null) || serving=
-            if [ "$serving" = ${this-host} ]; then want=1; else want=${toString (priority this-host)}; fi
+            if [ "$serving" = ${this-host} ]; then want=1; else want=${toString priority}; fi
             [ "$(cli -p ${toString ports.valkey.port} CONFIG GET replica-priority | tail -1)" = "$want" ] ||
               cli -p ${toString ports.valkey.port} CONFIG SET replica-priority "$want" >/dev/null || true
             master=$(sentinel get-master-addr-by-name ha | head -1)
@@ -123,8 +122,8 @@ in {
       };
     })
     (lib.mkIf (lib.elem this-host voters) {
-      # Sentinel rewrites its configuration as it learns, so it is written
-      # afresh at each start and the rest relearned from its peers
+      # Sentinel rewrites its own configuration, so each start writes a fresh
+      # one, and Sentinel relearns the rest from its peers
       systemd.services.valkey-ha-sentinel = lib.recursiveUpdate service {
         description = "Sentinel for the replicated Valkey";
         script = ''
@@ -136,7 +135,7 @@ in {
           sentinel announce-ip ${address this-host}
           requirepass $VALKEYCLI_AUTH
           sentinel sentinel-pass $VALKEYCLI_AUTH
-          sentinel monitor ha $master $port ${toString quorum}
+          sentinel monitor ha $master $port ${toString (lib.length voters / 2 + 1)}
           sentinel auth-pass ha $VALKEYCLI_AUTH
           sentinel down-after-milliseconds ha 30000
           sentinel failover-timeout ha 180000

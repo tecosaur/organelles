@@ -1,17 +1,14 @@
 { accent }:
 
-# Gatus's look in the site's own: monospace throughout, surfaces tinted
-# from the accent in OKLCH exactly as the landing page's are, the accent
-# for "healthy" and for anything interactive, a quiet red beside it.
-# Gatus wraps each colour token as hsl(var(--token)), so a token holding
-# relative colour syntax leaves the conversion to the browser. Gatus links
-# this sheet before its own, which sets the same tokens on :root, so these
-# sit on html:root to outrank them.
+# Gatus styled like the landing page, with surfaces tinted from the accent.
+# Gatus wraps each colour token as hsl(var(--token)), so a token can hold
+# relative colour syntax. It links this sheet before its own, which sets the
+# same tokens on :root, so these are on html:root to outrank them.
 
 let
   tint = l: c: "from oklch(from ${accent.primary} ${l} ${c} h) h s l";
   primary = "from ${accent.primary} h s l";
-  # on a dark ground the accent at full strength glares: soften and darken it
+  # the full accent is too bright on a dark background
   dark-accent = "from ${accent.primary} h calc(s * 0.77) 50";
   red = "4 68% 52%";
 in ''

@@ -4,13 +4,11 @@
 # <https://mdleom.com/blog/2020/03/04/caddy-nixos-part-2>
 
 {
-  # require public key authentication for better security
   services.openssh.settings = {
     PasswordAuthentication = false;
     KbdInteractiveAuthentication = false;
   };
 
-  # Disable `useradd` and `passwd`
   users.mutableUsers = false;
 
   # DNS over TLS
@@ -53,12 +51,12 @@
     wants = [ "network-online.target" ];
     after = [ "network-online.target" ];
   };
-  # Fallback incase stubby/DNS-over-TLS is unresponsive
   networking.nameservers = ["::1" "127.0.0.1"];
   services.resolved = {
     enable = true;
     # Otherwise a name looked up before its record exists stays unresolvable for the zone's negative TTL
     settings.Resolve.Cache = "no-negative";
+    # In case stubby is unresponsive
     settings.Resolve.fallbackDns = [
       "2606:4700:4700::1112"
       "2606:4700:4700::1002"
@@ -97,12 +95,9 @@
     "net.ipv6.conf.all.accept_source_route" = 0;
     # Protect against tcp time-wait assassination hazards
     "net.ipv4.tcp_rfc1337" = 1;
-    # TCP Fast Open (TFO)
     "net.ipv4.tcp_fastopen" = 3;
     ## Bufferbloat mitigations
-    # Requires >= 4.9 & kernel module
     "net.ipv4.tcp_congestion_control" = "bbr";
-    # Requires >= 4.19
     "net.core.default_qdisc" = "cake";
   };
 }

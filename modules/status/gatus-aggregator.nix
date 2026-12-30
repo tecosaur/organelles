@@ -1,8 +1,7 @@
 { config, lib, pkgs, ... }:
 
-# gatus-aggregator: every host reports on its own apps and units and on
-# others' from outside; beside Gatus, wherever the primary is, the
-# aggregator derives the fleet view and sends alerts.
+# Every host reports on its own apps and units, and checks other hosts' from
+# outside. The aggregator, beside Gatus, combines the reports and sends alerts.
 
 let
   status = import ./plan.nix { inherit config lib; };
@@ -37,7 +36,7 @@ in {
   systemd.services.gatus-aggregator-aggregate = lib.mkIf config.site.databases.may-serve (lib.recursiveUpdate
     (service "aggregate" "Status aggregation and alerts beside Gatus") {
       after = [ "network-online.target" "dns-pooler.service" "gatus.service" ];
-      # where the page's announcement outlasts a restart
+      # keeps the page's announcement
       serviceConfig.StateDirectory = "gatus-aggregator";
     });
 }

@@ -1,9 +1,8 @@
 { config, lib, pkgs, ... }:
 
-# The status page at status.<domain>: Gatus on the primary, fed
-# entirely by gatus-aggregator from every host. Rows come from site.apps
-# and from each host's site.status.units, which the modules running that
-# infrastructure declare; what is declared here has no module of ours.
+# The status page: Gatus on the primary, fed by gatus-aggregator from every
+# host. Rows come from site.apps and from the site.status.units other modules
+# declare; those here have no module of their own.
 
 {
   imports = [ ./gatus.nix ./gatus-aggregator.nix ];
@@ -11,8 +10,7 @@
   site.status.units = [ {
     id = "system-units";
     name = "All system units";
-    # Always active, so the check always runs; it catches what nothing else watches, such as a
-    # oneshot or timer job failing
+    # Always active, so the check always runs
     unit = "multi-user.target";
     command = [ (lib.getExe (pkgs.writeShellApplication {
       name = "failed-units";

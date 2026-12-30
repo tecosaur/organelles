@@ -1,9 +1,9 @@
 { config, lib, pkgs, ... }:
 
 let
-  relay-port = config.site.apps.headscale.ports.relay.port;
-  tags = [ "sys-relay" ];
-  has-key = config.site.apps.headscale.enabled && builtins.pathExists config.site.secrets.tailscale-preauth.file;
+  tags = [ "tag:sys-relay" ];
+  inherit (config.site.apps) headscale;
+  inherit (config.site.secrets) tailscale-preauth;
 in {
   imports = [ ./nodes.nix ./serve.nix ];
 
@@ -15,17 +15,17 @@ in {
     openFirewall = false;
     useRoutingFeatures = "server";
     # key generated with: `headscale preauthkeys create -u 1 -e 99y --reusable --tags tag:sys-relay`
-    authKeyFile = lib.mkIf has-key config.site.secrets.tailscale-preauth.credential;
+    authKeyFile = lib.mkIf (headscale.enabled && builtins.pathExists tailscale-preauth.file) tailscale-preauth.credential;
     extraUpFlags = [
       "--reset"
       "--accept-dns=false" # No need for MagicDNS
       "--advertise-exit-node"
       # "--ssh"
-    ] ++ lib.optionals config.site.apps.headscale.enabled [
-      "--login-server=${config.site.apps.headscale.url}"
-      "--advertise-tags=${lib.concatMapStringsSep "," (tag: "tag:${tag}") tags}"
+    ] ++ lib.optionals headscale.enabled [
+      "--login-server=${headscale.url}"
+      "--advertise-tags=${lib.concatStringsSep "," tags}"
     ];
-    extraSetFlags = [ "--relay-server-port=${toString relay-port}" ];
+    extraSetFlags = [ "--relay-server-port=${toString headscale.ports.relay.port}" ];
   };
 
   services.networkd-dispatcher = {

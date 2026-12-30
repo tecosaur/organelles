@@ -88,7 +88,7 @@ in {
     };
   };
 
-  # Unreplicated, Valkey is the NixOS module's, which sets the default user's password alone
+  # The NixOS module serving the unreplicated Valkey can only set the default user's password
   config.assertions = [ {
     assertion = databases.replicated || lib.attrNames databases.valkey == [ "default" ];
     message = "site.databases.valkey declares ${toString (lib.remove "default" (lib.attrNames databases.valkey))}, "
@@ -101,7 +101,7 @@ in {
     };
     ports = {
       postgres = site-lib.mesh postgres.port postgres.unit (clients-of databases.postgres) // { inherit (servers) hosts; };
-      # Postgres asks each client's host on 113, which it can't be told otherwise
+      # Postgres always asks on port 113
       ident = site-lib.mesh 113 "oidentd" { ${postgres.unit} = servers.hosts; }
         // { hosts = lib.unique (lib.concatLists (lib.attrValues config.site.ports.postgres.clients)); };
       valkey = site-lib.mesh valkey.port valkey.unit (clients-of databases.valkey) // { inherit (servers) hosts; };

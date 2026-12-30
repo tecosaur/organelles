@@ -101,7 +101,6 @@ in
 
   config = mkIf cfg.enable {
     programs.zsh = {
-      # Interpolated config
       histSize = 50000;
       histFile = "/var/lib/zsh/history";
       enableCompletion = false; # We take care of this manually.

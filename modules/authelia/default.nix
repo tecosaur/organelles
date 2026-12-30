@@ -2,7 +2,6 @@
 
 let
   authelia = config.site.apps.authelia;
-  authelia-port = authelia.port;
   authelia-user = "authelia";
   lldap = config.site.apps.lldap;
   inherit (config.site) databases ports;
@@ -15,16 +14,6 @@ let
   postgres = let hosts = databases.servers.hosts; in
     lib.optional (lib.elem this-host hosts) "unix://${databases.servers.postgres.socket-dir}/.s.PGSQL.${toString ports.postgres.port}"
     ++ map (host: "tcp://${host}.internal:${toString ports.postgres.port}") (lib.remove this-host hosts);
-  # for the status page's anonymous probes; a path of / is the app itself
-  health-rules = lib.concatMap (app: lib.optional (app.health != null && !lib.elem app.health.path [ null "/" ]) {
-    inherit (app) domain;
-    resources = [ "^${lib.escapeRegex app.health.path}$" ];
-    policy = "bypass";
-  }) (lib.filter (app: app.enabled) (lib.attrValues config.site.apps));
-  assets-no-symlinks = pkgs.runCommand "authelia-assets" {} ''
-    mkdir -p $out
-    cp -rL ${config.site.assets}/authelia/* $out
-  '';
 in {
   imports = [ ./apps.nix ];
 
@@ -48,8 +37,12 @@ in {
     settings = {
       theme = "auto";
       server = {
-        address = "tcp://:${toString authelia-port}";
-        asset_path = assets-no-symlinks;
+        address = "tcp://:${toString authelia.port}";
+        # With real files in place of symlinks
+        asset_path = pkgs.runCommand "authelia-assets" {} ''
+          mkdir -p $out
+          cp -rL ${config.site.assets}/authelia/* $out
+        '';
       };
       session = {
         cookies = [
@@ -74,7 +67,12 @@ in {
       access_control = {
         default_policy = "deny";
         rules = lib.mkMerge [
-          (lib.mkBefore health-rules)
+          # For the status page's anonymous probes. A path of / is the app itself
+          (lib.mkBefore (lib.concatMap (app: lib.optional (app.health != null && !lib.elem app.health.path [ null "/" ]) {
+            inherit (app) domain;
+            resources = [ "^${lib.escapeRegex app.health.path}$" ];
+            policy = "bypass";
+          }) (lib.filter (app: app.enabled) (lib.attrValues config.site.apps))))
           (lib.mkAfter [
             {
               domain = "*.${config.site.domain}";
@@ -139,7 +137,7 @@ in {
       server.endpoints.authz.forward-auth.implementation = "ForwardAuth";
     };
     environmentVariables = {
-      AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE = config.site.apps.lldap.secrets.admin-password.credentials.authelia-main;
+      AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD_FILE = lldap.secrets.admin-password.credentials.authelia-main;
       AUTHELIA_SESSION_REDIS_PASSWORD_FILE = config.site.secrets.valkey-default.credentials.authelia-main;
       # passes over hosts that can't take writes
       PGTARGETSESSIONATTRS = "read-write";
@@ -192,7 +190,7 @@ in {
     partOf = [ "authelia-api.socket" ];
     sandboxed = true;
     serviceConfig = {
-      ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString authelia-port}";
+      ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:${toString authelia.port}";
       DynamicUser = true;
     };
   };

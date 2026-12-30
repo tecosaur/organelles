@@ -2,8 +2,6 @@
 
 let
   inherit (config.site.meilisearch) host keys;
-  inherit (config.site.ports.meilisearch) port;
-  inherit (site-lib) mesh;
 in {
   options.site.meilisearch = {
     host = lib.mkOption {
@@ -16,7 +14,7 @@ in {
     url = lib.mkOption {
       type = lib.types.str;
       readOnly = true;
-      default = "http://${host}.internal:${toString port}";
+      default = "http://${host}.internal:${toString config.site.ports.meilisearch.port}";
       description = "Where every host reaches Meilisearch";
     };
     keys = lib.mkOption {
@@ -31,11 +29,7 @@ in {
     };
   };
 
-  config.site.ports = {
-    meilisearch = mesh 7700 "meilisearch" {
-      meilisearch-keys = [ config.site.meilisearch.host ];
-    } // { hosts = [ config.site.meilisearch.host ]; };
-  };
+  config.site.ports.meilisearch = site-lib.mesh 7700 "meilisearch" { meilisearch-keys = [ host ]; } // { hosts = [ host ]; };
   config.site.secrets = lib.mkIf (keys != { }) {
     meilisearch-master = { kind = "key"; generate = "rand"; hosts = [ host ]; units = [ "meilisearch-keys" ]; };
   };

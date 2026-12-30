@@ -5,8 +5,8 @@
 #
 # Which apps are bound, and how much of each, comes from site.apps:
 # an app naming `stateSubdirs` binds only those, leaving anything it derives on
-# the system disk. Similarly, `cacheDirs` names subdirectories that should be
-# bound to a cache directory.
+# the system disk. Similarly, `cacheSubdirs` names subdirectories to bind to
+# its cache directory.
 
 let
   rootDir = service: setting: fallback:
@@ -31,10 +31,9 @@ let
     id-maps = [ "/var/lib/nixos/uid-map" "/var/lib/nixos/gid-map" ];
     ssh-host-key = [ "/etc/ssh/ssh_host_ed25519_key" "/etc/ssh/ssh_host_ed25519_key.pub" ];
   };
-  # A DynamicUser service keeps its directories under /var/lib/private and
-  # /var/cache/private, behind symlinks systemd manages, and systemd chowns
-  # them to the uid it allocates at each start. So its mounts go under
-  # private/, owned by root until the service takes them.
+  # systemd keeps a DynamicUser service's directories under private/, behind
+  # symlinks, and chowns them to the uid it allocates at each start, so they
+  # start out owned by root.
   dataMountApps =
     lib.filter
       (service: service.stateDir != null)
@@ -78,7 +77,17 @@ let
   }) backingServices;
   stateRoot = service: "/var/lib/${lib.optionalString service.private "private/"}${service.stateDir}";
   cacheRoot = service: "/var/cache/${lib.optionalString service.private "private/"}${service.cacheDir}";
-  hasPrivate = lib.any (service: service.private) dataMounted;
+  bind = what: where: {
+    inherit what where;
+    type = "none";
+    options = "bind";
+    unitConfig.DefaultDependencies = false;
+    requires = [ "systemd-tmpfiles-setup.service" "data.mount" ];
+    after    = [ "systemd-tmpfiles-setup.service" "data.mount" ];
+    wantedBy = [ "multi-user.target" ];
+    before   = [ "umount.target" ];
+    conflicts = [ "umount.target" ];
+  };
 in
 {
   assertions = [
@@ -89,7 +98,7 @@ in
 
   systemd.tmpfiles.rules =
     [ "d /data/services 0755 root root -" ] ++
-    lib.optionals hasPrivate [
+    lib.optionals (lib.any (service: service.private) dataMounted) [
       "d /var/lib/private   0700 root root -"
       "d /var/cache/private 0700 root root -"
     ] ++
@@ -111,32 +120,13 @@ in
         service.cacheSubdirs)
       dataMounted);
 
-  systemd.mounts = lib.flatten (map
-    (service: (map (d: {
-      what = "/data/services/${service.safeName}${lib.optionalString (d != "") "/${d}"}";
-      where = "${stateRoot service}${lib.optionalString (d != "") "/${d}"}";
-      type = "none";
-      options = "bind";
-      unitConfig.DefaultDependencies = false;
-      requires = [ "systemd-tmpfiles-setup.service" "data.mount" ];
-      after    = [ "systemd-tmpfiles-setup.service" "data.mount" ];
-      wantedBy = [ "multi-user.target" ];
-      before   = [ "umount.target" ];
-      conflicts = [ "umount.target" ];
-    }) (if service.stateSubdirs == null then [ "" ] else service.stateSubdirs))
-    ++ (map (d: {
-      what = "${cacheRoot service}/${d}";
-      where = "${stateRoot service}/${d}";
-      type = "none";
-      options = "bind";
-      unitConfig.DefaultDependencies = false;
-      requires = [ "systemd-tmpfiles-setup.service" "data.mount" ];
-      after    = [ "systemd-tmpfiles-setup.service" "data.mount" ];
-      wantedBy = [ "multi-user.target" ];
-      before   = [ "umount.target" ];
-      conflicts = [ "umount.target" ];
-    }) service.cacheSubdirs))
-    dataMounted);
+  systemd.mounts = lib.concatMap
+    (service:
+      (if service.stateSubdirs == null
+       then [ (bind "/data/services/${service.safeName}" (stateRoot service)) ]
+       else map (d: bind "/data/services/${service.safeName}/${d}" "${stateRoot service}/${d}") service.stateSubdirs)
+      ++ map (d: bind "${cacheRoot service}/${d}" "${stateRoot service}/${d}") service.cacheSubdirs)
+    dataMounted;
 
   systemd.services = lib.listToAttrs (map
     (service: {

@@ -2,19 +2,17 @@
 
 let
   app = config.site.apps.headscale;
-  headscale-port = app.port;
-  headplane-port = app.ports.headplane.port;
-  magicdns-domain = "${app.magicdns-subdomain}.${config.site.domain}";
+  headplane-dir = "/var/lib/headplane";
 in {
   site.apps.headscale.enabled = true;
 
   services.headscale = {
     enable = true;
-    port = headscale-port;
+    port = app.port;
     settings = {
       server_url = app.url;
       dns = {
-        base_domain = magicdns-domain;
+        base_domain = "${app.magicdns-subdomain}.${config.site.domain}";
         override_local_dns = false;
       };
       oidc = {
@@ -36,7 +34,7 @@ in {
     };
   };
 
-  # it exits when the discovery fetch fails
+  # They exit if they cannot fetch Authelia's discovery document
   services.authelia-online.units = [ "headscale" "headplane" ];
 
   services.headplane = {
@@ -44,21 +42,21 @@ in {
     settings = {
       server = {
         host = "127.0.0.1";
-        port = headplane-port;
+        port = app.ports.headplane.port;
         base_url = app.url;
-        cookie_secret_path = "/var/lib/headplane/cookie_secret";
+        cookie_secret_path = "${headplane-dir}/cookie_secret";
         cookie_secure = true;
-        data_path = "/var/lib/headplane";
+        data_path = headplane-dir;
       };
       headscale = {
         url = app.url;
-        api_key_path = "/var/lib/headplane/api_key";
+        api_key_path = "${headplane-dir}/api_key";
       };
       integration = {
         agent = {
           enabled = true;
           host_name = "headplane-agent";
-          work_dir = "/var/lib/headplane/agent";
+          work_dir = "${headplane-dir}/agent";
         };
         proc.enabled = true;
       };
@@ -76,11 +74,11 @@ in {
 
   systemd.services.headplane.preStart = ''
     umask 077
-    if [ ! -s /var/lib/headplane/cookie_secret ]; then
-        head -c 32 /dev/urandom | base64 | head -c 32 > /var/lib/headplane/cookie_secret
+    if [ ! -s ${headplane-dir}/cookie_secret ]; then
+        head -c 32 /dev/urandom | base64 | head -c 32 > ${headplane-dir}/cookie_secret
     fi
-    if [ ! -s /var/lib/headplane/api_key ]; then
-        ${lib.getExe config.services.headscale.package} apikeys create -e 99y > /var/lib/headplane/api_key
+    if [ ! -s ${headplane-dir}/api_key ]; then
+        ${lib.getExe config.services.headscale.package} apikeys create -e 99y > ${headplane-dir}/api_key
     fi
   '';
 
@@ -99,9 +97,9 @@ in {
              uri strip_prefix /admin
              file_server
         }
-        reverse_proxy @ui :${toString headplane-port}
+        reverse_proxy @ui :${toString app.ports.headplane.port}
         file_server /favicon.ico
-        reverse_proxy :${toString headscale-port}
+        reverse_proxy :${toString app.port}
     }
     '';
 }

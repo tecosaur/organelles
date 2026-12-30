@@ -9,7 +9,6 @@ let
   address = host: "[${config.site.mesh.addresses.${host}}]";
   peer-url = host: "http://${address host}:${toString ports.etcd-peer.port}";
   client-url = host: "http://${address host}:${toString ports.etcd.port}";
-  local-url = "http://127.0.0.1:${toString ports.etcd.port}";
   metrics-url = "http://127.0.0.1:${toString ports.etcd-metrics.port}";
 in {
   config = lib.mkIf (config.site.databases.replicated && lib.elem this-host voters) {
@@ -17,7 +16,7 @@ in {
       enable = true;
       name = this-host;
       listenPeerUrls = [ (peer-url this-host) ];
-      listenClientUrls = [ (client-url this-host) local-url ];
+      listenClientUrls = [ (client-url this-host) "http://127.0.0.1:${toString ports.etcd.port}" ];
       advertiseClientUrls = [ (client-url this-host) ];
       initialCluster = map (host: "${host}=${peer-url host}") voters;
       initialClusterToken = "ha";

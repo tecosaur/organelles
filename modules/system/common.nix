@@ -3,7 +3,7 @@
 {
   time.timeZone = "UTC";
 
-  services.journald.settings.Journal = { # Limit journal accumulation
+  services.journald.settings.Journal = {
     SystemMaxUse = "1G";
     SystemMaxFileSize = "100M";
     MaxFileSec = "1day";
@@ -11,9 +11,9 @@
   };
   systemd.coredump.settings.Coredump.MaxUse = "256M";
 
-  boot.loader.systemd-boot.configurationLimit = 5; # Limit bootloader entries
+  boot.loader.systemd-boot.configurationLimit = 5;
 
-  # Every server an app asks of services.redis, as the shared databases' own are
+  # For apps that run a Redis server of their own
   services.redis.package = pkgs.valkey;
 
   nix = {
@@ -33,16 +33,12 @@
 
     settings.auto-optimise-store = true;
 
-    # from flake-utils-plus
-    # Sets NIX_PATH to follow this flake's nix inputs
-    # So legacy nix-channel is not needed
+    # From flake-utils-plus: NIX_PATH and the registry follow this flake's inputs
     generateNixPathFromInputs = true;
     linkInputs = true;
-    # Pin our nixpkgs flake to the one used to build the system
     generateRegistryFromInputs = true;
   };
 
-  # Set the system revision to the flake revision
-  # You can query this value with: $ nix-info -m
-  system.configurationRevision = (if inputs.self ? rev then inputs.self.rev else null);
+  # Shown by `nix-info -m`
+  system.configurationRevision = inputs.self.rev or null;
 }

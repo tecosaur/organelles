@@ -6,7 +6,6 @@ let
   inherit (config.site) domain;
   apps = lib.filterAttrs (_: app: app.enabled) config.site.apps;
   id-of = app: lib.toLower (lib.replaceStrings [ " " ] [ "-" ] app.name);
-  digest = id: site-lib.read-companion "oidc/${id}-hash.txt";
   policy = app: let
     inherit (app.auth.policy) users admins;
     admin-group = lib.optional (app.groups.admin != null) "group:${app.groups.admin}";
@@ -22,7 +21,7 @@ let
     client_id = id;
     client_name = if id == id-of app then app.name else id;
     authorization_policy = id-of app;
-    client_secret = digest id;
+    client_secret = site-lib.read-companion "oidc/${id}-hash.txt";
     public = false;
     consent_mode = "implicit";
     require_pkce = client.pkce;

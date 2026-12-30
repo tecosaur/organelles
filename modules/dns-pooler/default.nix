@@ -1,29 +1,22 @@
 { config, lib, pkgs, inputs, ... }:
 
 # dns-pooler keeps the zone matching what each host serves. Every host's
-# configuration carries the whole site: each name a host's Caddy serves,
-# the apex and wildcard included, becomes a service. A name one host serves
-# is direct, flattened to that host's own addresses; a name several serve
-# is a pool of its own name, which Bunny steers to the nearest healthy one.
-# Each is checked through its app where site.apps knows one, and through
-# Caddy otherwise. Every address but a private one is detected at runtime.
-# Without HA each name has one host, and its record follows the configuration
-# alone, unchecked.
+# configuration covers the whole site. A name one host serves points at that
+# host's addresses; a name several serve is a pool, which Bunny steers to the
+# nearest healthy host. Without HA nothing is checked, and records follow the
+# configuration alone.
 
 let
   inherit (config.site) domain hosts dns private-addresses;
   inherit (config.site.databases) replicated;
   this-host = config.site.server.host;
   dns-pooler-pkg = pkgs.callPackage ./package.nix { };
-  toml = pkgs.formats.toml { };
-  peer-port = config.site.ports.dns-pooler-peer.port;
   # /status for the local monitor, unauthenticated, so loopback only
   status-port = config.site.ports.dns-pooler-status.port;
-  credential-path = dns.key.credentials.dns-pooler;
-  mesh-endpoint = host: "[${config.site.mesh.addresses.${host}}]:${toString peer-port}";
+  mesh-endpoint = host: "[${config.site.mesh.addresses.${host}}]:${toString config.site.ports.dns-pooler-peer.port}";
   enabled-apps = lib.filter (app: app.enabled && app.host != null)
     (lib.attrValues config.site.apps);
-  # each served name with the hosts serving it
+  # The hosts serving each name
   servers = lib.zipAttrs (lib.mapAttrsToList
     (host: names: lib.genAttrs names (_: host)) dns.served);
   pooled-names = lib.optionals replicated
@@ -33,9 +26,8 @@ let
     && !lib.any (host: private-addresses ? ${host}) servers.${name}
     && !lib.any (app: app.subdomain == name && !app.proxyable) enabled-apps)
     (lib.attrNames servers);
-  # A served name's checks come from the app at that subdomain; names no app
-  # accounts for (the apex, short links, served repositories) are Caddy's,
-  # as are those of apps every Caddy proxies to the primary.
+  # Checked through the app at that subdomain, or through Caddy for names with
+  # no app (the apex, short links) and apps every Caddy proxies to the primary
   service-for = name: hosts:
     let app = lib.findFirst (a: lib.elem a.host hosts && a.subdomain == name) null enabled-apps;
     in { inherit name hosts; }
@@ -55,19 +47,17 @@ let
          });
   settings = {
     host = this-host;
-    # Every host deployed from one commit agrees, and a later commit ranks
-    # higher, which is what orders the writer through a rollout.
+    # During a rollout, the hosts on the latest commit are the ones to write the zone
     generation = inputs.self.lastModified;
     zone = domain;
     host_domain = dns.host-domain;
     public = private-addresses.${this-host} or [ "auto" ];
-    # Every name is Caddy's to present a certificate for, so a host serving
-    # one without (its ACME challenge failing, say) is withdrawn from it.
+    # With tls, a host without a valid certificate for a name is withdrawn from it
     health = if replicated then { tls = true; } else { check_services = false; failover = false; };
     inherit (dns) ignore;
     provider = {
       name = dns.provider;
-      credential_file = credential-path;
+      credential_file = dns.key.credentials.dns-pooler;
     } // lib.optionalAttrs (dns.provider == "bunny") {
       monitoring.type = "http";
     } // lib.optionalAttrs (dns.provider == "cloudflare") {
@@ -84,15 +74,13 @@ let
     dynamic = lib.mapAttrsToList service-for servers;
     static = dns.records;
   };
-  # The credential is a runtime secret, so check only warns it cannot read
-  # it; every structural rejection fails the build instead of the deploy.
-  config-file = let generated = toml.generate "dns-pooler.toml" settings; in
+  # Checked here so that a bad configuration fails the build; the credential
+  # only exists at runtime, so check just warns that it cannot read it
+  config-file = let generated = (pkgs.formats.toml { }).generate "dns-pooler.toml" settings; in
     pkgs.runCommand "dns-pooler.toml" { nativeBuildInputs = [ dns-pooler-pkg ]; } ''
       dns-pooler -config ${generated} check
       cp ${generated} $out
     '';
-  # A fixed path, so a changed configuration reloads rather than changing the unit
-  config-path = "/etc/dns-pooler/config.toml";
 in lib.mkIf (dns.provider != "tailscale") {
   assertions = [ {
     assertion = pooled-names == [ ] || dns.provider == "bunny";
@@ -104,7 +92,7 @@ in lib.mkIf (dns.provider != "tailscale") {
     id = "dns-pooler";
     name = "dns-pooler";
     unit = "dns-pooler.service";
-    # Running is not working: unable to write the zone, it leaves DNS as it was, and failover with it
+    # It keeps running when it cannot write the zone, though failover no longer works
     command = [ (lib.getExe (pkgs.writeShellApplication {
       name = "dns-pooler-health";
       runtimeInputs = with pkgs; [ curl jq ];
@@ -131,14 +119,13 @@ in lib.mkIf (dns.provider != "tailscale") {
     serviceConfig = {
       Type = "notify";
       NotifyAccess = "main";
-      ExecStart = "${lib.getExe dns-pooler-pkg} -config ${config-path} run";
-      # Applies what it can live, re-executing in place for the rest
+      # A fixed path, so a changed configuration reloads rather than changing the unit
+      ExecStart = "${lib.getExe dns-pooler-pkg} -config /etc/dns-pooler/config.toml run";
       ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
       # Above the longest blocking step (10s) and, with the 10s request
       # deadline, under dead_after (30s)
       WatchdogSec = 15;
-      # A retired or stopped daemon exits cleanly and must stay down; a crash
-      # or a watchdog kill restarts it.
+      # A retired daemon exits cleanly and must stay down
       Restart = "on-failure";
       RestartSec = "5s";
       DynamicUser = true;

@@ -7,11 +7,9 @@
 
 let
   inherit (config.site.meilisearch) host url keys;
-  inherit (config.site.ports.meilisearch) port;
-  uid = name: site-lib.read-companion "keys/meilisearch-${name}.uid";
   # Named site:<name>, so keys no longer declared are recognised and removed
   wanted = lib.mapAttrsToList (name: indexes: {
-    uid = uid name;
+    uid = site-lib.read-companion "keys/meilisearch-${name}.uid";
     name = "site:${name}";
     inherit indexes;
     actions = [ "*" ];
@@ -46,7 +44,7 @@ in {
     services.meilisearch = {
       enable = true;
       listenAddress = "[${config.site.mesh.addresses.${host}}]";
-      listenPort = port;
+      listenPort = config.site.ports.meilisearch.port;
       masterKeyFile = config.site.secrets.meilisearch-master.decrypted;
       settings.env = "production";
     };

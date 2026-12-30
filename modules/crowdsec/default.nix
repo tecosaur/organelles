@@ -3,15 +3,13 @@
 # With thanks to <https://github.com/xddxdd/nixos-config/blob/master/nixos/server-apps/crowdsec.nix>
 
 let
-  crowdsec-port = config.site.ports.crowdsec-api.port;
-  data-dir = config.services.crowdsec.settings.config.config_paths.data_dir;
-  caddy-logs = config.services.caddy.logDir;
+  inherit (config.services) caddy crowdsec;
 in {
   # Caddy creates its logs owner-only unless told otherwise
   options.services.caddy.virtualHosts = lib.mkOption {
     type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
       config.logFormat = lib.mkDefault ''
-        output file ${caddy-logs}/access-${name}.log {
+        output file ${caddy.logDir}/access-${name}.log {
           mode 0640
         }
       '';
@@ -22,9 +20,8 @@ in {
     services.crowdsec = {
       enable = true;
       autoUpdateService = true;
-      # Caddy's access logs, which its group may read
-      extraGroups = lib.optional config.services.caddy.enable config.services.caddy.group;
-      readOnlyPaths = lib.optional config.services.caddy.enable caddy-logs;
+      extraGroups = lib.optional caddy.enable caddy.group;
+      readOnlyPaths = lib.optional caddy.enable caddy.logDir;
       hub = {
         collections = [
           "crowdsecurity/linux"
@@ -51,14 +48,12 @@ in {
           source = "journalctl";
           journalctl_filter = [ "_SYSTEMD_UNIT=sshd.service" ];
           labels.type = "syslog";
-        } ++ lib.optional config.services.caddy.enable {
+        } ++ lib.optional caddy.enable {
           source = "file";
-          filenames = [ "${caddy-logs}/access-*.log" ];
+          filenames = [ "${caddy.logDir}/access-*.log" ];
           labels.type = "caddy";
         };
-        # Peers reach each other's Caddy over the mesh (health checks, JMAP
-        # forwarding, status reports), and banning one would cut it off; the
-        # stock whitelist covers private IPv4 but no IPv6 ULA.
+        # Hosts reach each other's Caddy over the mesh, so a ban would cut one off. The stock whitelist has no private IPv6
         parsers.s02Enrich = [ {
           name = "site/whitelist";
           description = "Never act on loopback, private networks, or the mesh";
@@ -72,15 +67,15 @@ in {
         # the crowdsec module loads it as a credential itself
         console.enrollKeyFile = config.site.secrets.crowdsec-enroll-key.decrypted;
         config.api.server = {
-          listen_uri = "127.0.0.1:${toString crowdsec-port}";
-          online_client.credentials_path = "${data-dir}/online_api_credentials.yaml";
+          listen_uri = "127.0.0.1:${toString config.site.ports.crowdsec-api.port}";
+          online_client.credentials_path = "${crowdsec.settings.config.config_paths.data_dir}/online_api_credentials.yaml";
         };
       };
     };
 
     # mode applies to files Caddy creates, not those it already has
-    systemd.tmpfiles.rules = lib.mkIf config.services.caddy.enable [
-      "z ${caddy-logs}/access-*.log 0640 ${config.services.caddy.user} ${config.services.caddy.group} -"
+    systemd.tmpfiles.rules = lib.mkIf caddy.enable [
+      "z ${caddy.logDir}/access-*.log 0640 ${caddy.user} ${caddy.group} -"
     ];
 
     services.crowdsec-firewall-bouncer = {

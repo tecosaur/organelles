@@ -1,6 +1,8 @@
 { config, lib, pkgs, ... }:
 
-{
+let
+  app = config.site.apps.beszel;
+in {
   site.apps.beszel.secrets.token.units.beszel-agent = [ config.site.server.host ];
 
   services.beszel.agent = {
@@ -8,21 +10,19 @@
     # The agent dials the hub over a WebSocket; its SSH listener is only a fallback
     openFirewall = false;
     environment = {
-      HUB_URL = config.site.apps.beszel.url;
-      KEY = config.site.apps.beszel.publicKey;
-      TOKEN_FILE = config.site.apps.beszel.secrets.token.credential;
-      PORT = toString config.site.apps.beszel.ports.agent.port;
-      EXTRA_FILESYSTEMS = lib.concatStringsSep "," config.site.apps.beszel.extra-filesystems;
+      HUB_URL = app.url;
+      KEY = app.publicKey;
+      TOKEN_FILE = app.secrets.token.credential;
+      PORT = toString app.ports.agent.port;
+      EXTRA_FILESYSTEMS = lib.concatStringsSep "," app.extra-filesystems;
     };
   };
 
   systemd.services.beszel-agent = {
     # The agent exits without the hub's key, which only exists once the hub has run
-    wantedBy = lib.mkIf (config.site.apps.beszel.publicKey == "") (lib.mkForce [ ]);
-    path = [ pkgs.smartmontools ] ++ (
-      if builtins.elem "kvm-amd" config.boot.initrd.kernelModules then
-        [ pkgs.rocmPackages.rocm-smi ]
-      else []);
+    wantedBy = lib.mkIf (app.publicKey == "") (lib.mkForce [ ]);
+    path = [ pkgs.smartmontools ]
+      ++ lib.optional (lib.elem "kvm-amd" config.boot.initrd.kernelModules) pkgs.rocmPackages.rocm-smi;
     serviceConfig = {
       # SMART monitoring.
       # REVIEW after <https://github.com/NixOS/nixpkgs/pull/460730> is merged.

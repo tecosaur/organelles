@@ -19,8 +19,7 @@ buildGoModule {
 
   subPackages = [ "cmd/dns-pooler" ];
 
-  # The whole suite, simulation included, rather than only what
-  # subPackages builds.
+  # The default would only test what subPackages builds
   checkPhase = ''
     runHook preCheck
     go test ./...

@@ -8,20 +8,10 @@ let
   inherit (config.site.ports.wireguard) port;
   this-host = config.site.server.host;
   address = name: config.site.mesh.addresses.${name};
-  key-file = name: site-lib.secrets-dir + "/keys/wg-${name}.pub";
-  public-key = name: site-lib.read-companion "keys/wg-${name}.pub";
   mesh-servers = lib.unique (map (listener: listener.unit) (lib.filter (listener:
     listener.exposure == "mesh" && listener.unit != null && lib.elem this-host listener.hosts)
     config.site.listeners));
-  unkeyed = lib.filter (name: !builtins.pathExists (key-file name)) hosts;
-  mkPeer = name: {
-    PublicKey = public-key name;
-    AllowedIPs = [ "${address name}/128" ];
-    Endpoint = "${name}.${config.site.dns.host-domain}.${config.site.domain}:${toString port}";
-    # 15s rather than the conventional 25s: dns-pooler reads liveness from the
-    # per-peer receive counter, which only advances as fast as keepalives arrive.
-    PersistentKeepalive = 15;
-  };
+  unkeyed = lib.filter (name: !builtins.pathExists (site-lib.secrets-dir + "/keys/wg-${name}.pub")) hosts;
 in
 {
   assertions = [
@@ -41,7 +31,7 @@ in
     }
   ];
 
-  # the mesh has no unit of its own; dns-pooler's view of its peers stands in
+  # The mesh has no unit, so its status is dns-pooler's view of the peers
   site.status.units = [ { id = "mesh"; name = "Mesh"; kind = "mesh"; } ];
 
   networking.hosts = lib.listToAttrs
@@ -59,7 +49,14 @@ in
         ListenPort = port;
         PrivateKeyFile = config.site.secrets."wg-${this-host}".decrypted;
       };
-      wireguardPeers = map mkPeer (lib.filter (n: n != this-host) hosts);
+      wireguardPeers = map (name: {
+        PublicKey = site-lib.read-companion "keys/wg-${name}.pub";
+        AllowedIPs = [ "${address name}/128" ];
+        Endpoint = "${name}.${config.site.dns.host-domain}.${config.site.domain}:${toString port}";
+        # 15s rather than the usual 25s, as dns-pooler judges liveness by the
+        # per-peer receive counter, which keepalives advance
+        PersistentKeepalive = 15;
+      }) (lib.filter (name: name != this-host) hosts);
     };
     networks."50-wg0" = {
       matchConfig.Name = "wg0";

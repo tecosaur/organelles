@@ -21,7 +21,6 @@ in {
 
   config = lib.mkMerge [
     {
-      # site.apps' followsPrimary, every Caddy proxying to wherever it runs
       services.databases.follow-primary = map (app: app.service) (lib.filter (app: lib.elem this-host app.hosts) beside-primary);
       assertions = map (app: {
         assertion = lib.all (host: lib.elem host app.hosts) databases.hosts;
@@ -29,7 +28,7 @@ in {
       }) beside-primary;
       systemd.services = lib.genAttrs trackers (_: { serviceConfig.EnvironmentFile = "-${databases.servers.primary-env}"; });
     }
-    # Postgres authenticates a client over the mesh by asking its host who holds the connection
+    # Postgres authenticates a client over the mesh by asking its host which user holds the connection
     (lib.mkIf (lib.elem this-host config.site.ports.ident.hosts) {
       services.oidentd.enable = true;
       systemd.services.oidentd.script = lib.mkForce "${pkgs.oidentd}/sbin/oidentd -u oidentd -g nogroup -a ${address this-host}";
