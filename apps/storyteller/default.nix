@@ -2,12 +2,7 @@
 
 let
   storyteller = config.site.apps.storyteller;
-  storyteller-pkg = pkgs.callPackage ./package.nix {
-    whisper = pkgs.whisper-cpp-vulkan.override { llama-cpp = import ../llm/llama-cpp.nix pkgs; };
-  };
-  storyteller-import = "/data/media/books";
-  # optional: a user token from hardcover.app
-  has-hardcover-token = builtins.pathExists storyteller.secrets.hardcover-token.file;
+  import-dir = "/data/media/books";
 in {
   site.apps.storyteller.enabled = true;
 
@@ -35,7 +30,7 @@ in {
         importRules = [
           {
             kind = "watch";
-            path = storyteller-import;
+            path = import-dir;
           }
         ];
         authProviders = [{
@@ -52,8 +47,8 @@ in {
               "bookDelete" "bookUpdate" "collectionCreate" "inviteList"
               "inviteDelete" "userCreate" "userList" "userRead" "userDelete"
               "userUpdate" "settingsUpdate"];
-          } // lib.mergeAttrsList (lib.map (g: { "${g}" = [ "bookRead" "bookDownload" "bookList" "bookCreate" ]; })
-            ([ storyteller.groups.primary ] ++ storyteller.groups.extra));
+          } // lib.genAttrs ([ storyteller.groups.primary ] ++ storyteller.groups.extra)
+            (_: [ "bookRead" "bookDownload" "bookList" "bookCreate" ]);
         }];
         disablePasswordLogin = true;
         smtpHost = config.site.mail.connections.storyteller.host;
@@ -61,7 +56,7 @@ in {
         smtpFrom = "Storyteller (${config.site.domain}) <${config.site.mail.connections.storyteller.from}>";
         smtpSsl = false;
         smtpRejectUnauthorized = true;
-      } // lib.optionalAttrs has-hardcover-token {
+      } // lib.optionalAttrs (builtins.pathExists storyteller.secrets.hardcover-token.file) {
         hardcoverApiToken_file = storyteller.secrets.hardcover-token.credential;
       });
       ENABLE_WEB_READER = "true";
@@ -79,7 +74,9 @@ in {
     serviceConfig = {
       User = "storyteller";
       Group = "storyteller";
-      ExecStart = "${storyteller-pkg}/bin/storyteller";
+      ExecStart = lib.getExe (pkgs.callPackage ./package.nix {
+        whisper = pkgs.whisper-cpp-vulkan.override { llama-cpp = import ../llm/llama-cpp.nix pkgs; };
+      });
       Restart = "on-failure";
       RestartSec = 10;
       StateDirectory = "storyteller";

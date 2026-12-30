@@ -1,9 +1,7 @@
 { config, lib, ... }:
 
-# The shared Meilisearch backs Jellyfin's search through the Meilisearch plugin,
-# which is installed from the repository registered below and takes its
-# connection from the environment. The plugin rebuilds its index from Jellyfin
-# on every start, so the state is a cache.
+# Jellyfin's search, through the shared Meilisearch. The plugin comes from the
+# repository below, and rebuilds its index on every start.
 
 let
   jellyfin-env = "/run/jellyfin/meilisearch.env";
@@ -22,13 +20,9 @@ in {
     }
   ];
 
-  # The plugin prefers MEILI_URL and MEILI_MASTER_KEY, which takes any key, over
-  # anything saved from its settings page, so the connection never depends on
-  # state in the UI.
-  # Without Meilisearch the plugin steps aside and Jellyfin's own search runs,
-  # hence wants rather than requires.
+  # MEILI_URL and MEILI_MASTER_KEY (any key will do) override the plugin's settings page
   systemd.services.jellyfin = {
-    wants = [ "meilisearch-keys.service" ];
+    wants = [ "meilisearch-keys.service" ]; # not requires: Jellyfin's own search works without it
     after = [ "meilisearch-keys.service" ];
     environment.MEILI_URL = config.site.meilisearch.url;
     preStart = ''
@@ -38,8 +32,7 @@ in {
     serviceConfig = {
       RuntimeDirectory = "jellyfin";
       RuntimeDirectoryMode = "0700";
-      # Read at each exec, so the file preStart writes reaches the server;
-      # the dash tolerates its absence while preStart itself runs.
+      # preStart writes this, and the dash lets preStart itself run without it
       EnvironmentFile = "-${jellyfin-env}";
     };
   };

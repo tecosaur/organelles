@@ -174,7 +174,6 @@ stdenv.mkDerivation (finalAttrs: {
 
   postPatch = yarnPatch;
 
-  # After the yarn configure, build native modules that need special handling.
   preBuild = ''
     # EPUBCheck is stored upstream through Git LFS. Fetch and extract it
     # explicitly for the Nix build.

@@ -3,7 +3,7 @@
 let
   app = config.site.apps.forgejo;
   forgejo-user = "git";
-  blog-domain = "blog.${config.site.domain}";
+  custom-dir = "${app.dir}/custom";
   landing-page = pkgs.writeText "home.tmpl" ''
     {{template "base/head" .}}
     <div class="page-content home">
@@ -17,7 +17,6 @@ let
     </div>
     {{template "base/footer" .}}
   '';
-  # theming
   catppuccinThemes = pkgs.fetchzip {
     url = "https://github.com/catppuccin/gitea/releases/download/v0.4.1/catppuccin-gitea.tar.gz";
     sha256 = "sha256-14XqO1ZhhPS7VDBSzqW55kh6n5cFZGZmvRCtMEh8JPI=";
@@ -33,73 +32,69 @@ let
       done
     done
   '';
-  captcha-config = if app.qa-captcha.enabled then
-    let
-      caddy-challenge = ''
-        @challenge {
-            header !git-protocol
-            not header Cookie *authelia_session=*
-            not path *.git* *.bundle *.zip *.tar.gz /info/refs /git-upload-pack /git-receive-pack
-            not path *summary-card
-            not path / /assets/* /favicon.ico /favicon.svg /explore/repos /repo-avatars/*
-            not path /user/login /user/oauth2/authelia
-            not {
-                not header User-Agent *meta*
-                not header User-Agent *Mozilla*
-            }
-            ${lib.strings.concatMapStringsSep "\n    " (ans: "not header Cookie *caddy_qa_captcha=${ans}*") app.qa-captcha.answers}
-        }
-      '';
-      captcha-content = pkgs.writeText "captcha.html" (
-        builtins.replaceStrings
-          ["$ACCENT" "$QUESTIONS"]
-          [config.site.accent.primary
-           (lib.strings.concatMapStringsSep "\n                        " (q: "<li>${q}</li>") app.qa-captcha.questions)]
-          (builtins.readFile ./captcha.html)
-      );
-      captcha-dir = pkgs.runCommand "forgejo-captcha" {} ''
-        mkdir -p $out
-        cp ${captcha-content} $out/captcha.html
-      '';
-    in
-      ''
-        ${caddy-challenge}
+  captcha-config = lib.optionalString app.qa-captcha.enabled (let
+    captcha-page = pkgs.writeText "captcha.html" (
+      builtins.replaceStrings
+        ["$ACCENT" "$QUESTIONS"]
+        [config.site.accent.primary
+         (lib.concatMapStringsSep "\n                        " (q: "<li>${q}</li>") app.qa-captcha.questions)]
+        (builtins.readFile ./captcha.html)
+    );
+    captcha-dir = pkgs.runCommand "forgejo-captcha" {} ''
+      mkdir -p $out
+      cp ${captcha-page} $out/captcha.html
+    '';
+  in
+    ''
+      @challenge {
+          header !git-protocol
+          not header Cookie *authelia_session=*
+          not path *.git* *.bundle *.zip *.tar.gz /info/refs /git-upload-pack /git-receive-pack
+          not path *summary-card
+          not path / /assets/* /favicon.ico /favicon.svg /explore/repos /repo-avatars/*
+          not path /user/login /user/oauth2/authelia
+          not {
+              not header User-Agent *meta*
+              not header User-Agent *Mozilla*
+          }
+          ${lib.concatMapStringsSep "\n    " (ans: "not header Cookie *caddy_qa_captcha=${ans}*") app.qa-captcha.answers}
+      }
 
-        log_append captcha_answer {http.request.cookie.caddy_qa_captcha}
 
-        route @challenge {
-            # a same-site path only, so a crafted link can't redirect off-site
-            @captcha_submit {
-                method GET
-                path /captcha
-                query answer=*
-                expression `{query.next}.matches("^/([^/\\\\]|$)")`
-            }
-            handle @captcha_submit {
-                header Set-Cookie "caddy_qa_captcha={query.answer}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure"
-                redir {query.next} 302
-            }
-            log_append captcha_redirect "true"
-            @capcha_viable {
-                header Accept *text/html*
-            }
-            route @capcha_viable {
-                rewrite * /captcha.html
-                header Cache-Control "no-store"
-                templates
-                file_server {
-                    root ${captcha-dir}
-                    status 401
-                }
-            }
-            respond 401
-        }
-      '' else "";
+      log_append captcha_answer {http.request.cookie.caddy_qa_captcha}
+
+      route @challenge {
+          # a same-site path only, so a crafted link can't redirect off-site
+          @captcha_submit {
+              method GET
+              path /captcha
+              query answer=*
+              expression `{query.next}.matches("^/([^/\\\\]|$)")`
+          }
+          handle @captcha_submit {
+              header Set-Cookie "caddy_qa_captcha={query.answer}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure"
+              redir {query.next} 302
+          }
+          log_append captcha_redirect "true"
+          @capcha_viable {
+              header Accept *text/html*
+          }
+          route @capcha_viable {
+              rewrite * /captcha.html
+              header Cache-Control "no-store"
+              templates
+              file_server {
+                  root ${captcha-dir}
+                  status 401
+              }
+          }
+          respond 401
+      }
+    '');
 in {
   site.apps.forgejo.enabled = true;
 
-  # the sign-in source lives in Forgejo's database, so its secret is set there,
-  # and updating it fetches Authelia's discovery
+  # setting the sign-in source's secret, in preStart, fetches Authelia's discovery document
   services.authelia-online.units = [ "forgejo" ];
   systemd.services.forgejo = {
     # aggressive scraping can otherwise stall the whole host
@@ -188,27 +183,21 @@ in {
         GRAPH_MAX_COMMIT_NUM = 200;
         THEME_COLOR_META_TAG = "#609926";
         DEFAULT_THEME = "gitea-auto";
-        THEMES = let
-          builtinThemes = [
-            "forgejo-auto"
-            "forgejo-light"
-            "forgejo-dark"
-            "gitea-auto"
-            "gitea-light"
-            "gitea-dark"
-            "forgejo-auto-deuteranopia-protanopia"
-            "forgejo-light-deuteranopia-protanopia"
-            "forgejo-dark-deuteranopia-protanopia"
-            "forgejo-auto-tritanopia"
-            "forgejo-light-tritanopia"
-            "forgejo-dark-tritanopia"
-          ];
-        in (builtins.concatStringsSep "," (
-          builtinThemes
-          ++ (map (name: lib.removePrefix "theme-" (lib.removeSuffix ".css" name)) (
-            builtins.attrNames (builtins.readDir catppuccinAutoThemes)
-          ))
-        ));
+        THEMES = lib.concatStringsSep "," ([
+          "forgejo-auto"
+          "forgejo-light"
+          "forgejo-dark"
+          "gitea-auto"
+          "gitea-light"
+          "gitea-dark"
+          "forgejo-auto-deuteranopia-protanopia"
+          "forgejo-light-deuteranopia-protanopia"
+          "forgejo-dark-deuteranopia-protanopia"
+          "forgejo-auto-tritanopia"
+          "forgejo-light-tritanopia"
+          "forgejo-dark-tritanopia"
+        ] ++ map (name: lib.removePrefix "theme-" (lib.removeSuffix ".css" name))
+          (builtins.attrNames (builtins.readDir catppuccinAutoThemes)));
       };
       "ui.meta" = {
         DESCRIPTION = app.site-description;
@@ -220,7 +209,7 @@ in {
   };
 
   users.users.${forgejo-user} = {
-    home = config.services.forgejo.stateDir;
+    home = app.dir;
     useDefaultShell = true;
     group = forgejo-user;
     isSystemUser = true;
@@ -231,65 +220,33 @@ in {
   users.users.caddy.extraGroups = [ forgejo-user ];
 
   systemd.tmpfiles.rules = lib.optional (app.landing-page != null)
-    "L+ ${config.services.forgejo.stateDir}/custom/templates/home.tmpl - - - - ${landing-page}"
+    "L+ ${custom-dir}/templates/home.tmpl - - - - ${landing-page}"
   ++ [
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/site-logo.svg - - - - ${config.site.assets}/site-root/logo.svg"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/logo.svg - - - - ${config.site.assets}/forgejo/favicon.svg"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/logo.png - - - - ${config.site.assets}/forgejo/favicon.png"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/favicon.svg - - - - ${config.site.assets}/forgejo/favicon.svg"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/favicon.png - - - - ${config.site.assets}/forgejo/favicon.png"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/apple-touch-icon.png - - - - ${config.site.assets}/forgejo/favicon.png"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/img/avatar_default.png - - - - ${config.site.assets}/forgejo/avatar-default.png"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/assets/css - - - - ${catppuccinAutoThemes}"
-    "L+ ${config.services.forgejo.stateDir}/custom/public/robots.txt - - - - ${./robots.txt}"
+    "L+ ${custom-dir}/public/assets/img/site-logo.svg - - - - ${config.site.assets}/site-root/logo.svg"
+    "L+ ${custom-dir}/public/assets/img/logo.svg - - - - ${config.site.assets}/forgejo/favicon.svg"
+    "L+ ${custom-dir}/public/assets/img/logo.png - - - - ${config.site.assets}/forgejo/favicon.png"
+    "L+ ${custom-dir}/public/assets/img/favicon.svg - - - - ${config.site.assets}/forgejo/favicon.svg"
+    "L+ ${custom-dir}/public/assets/img/favicon.png - - - - ${config.site.assets}/forgejo/favicon.png"
+    "L+ ${custom-dir}/public/assets/img/apple-touch-icon.png - - - - ${config.site.assets}/forgejo/favicon.png"
+    "L+ ${custom-dir}/public/assets/img/avatar_default.png - - - - ${config.site.assets}/forgejo/avatar-default.png"
+    "L+ ${custom-dir}/public/assets/css - - - - ${catppuccinAutoThemes}"
+    "L+ ${custom-dir}/public/robots.txt - - - - ${./robots.txt}"
   ];
 
   services.caddy = let
-    processRepo = {repo, rev, subdomain, path}: let
-      repo-nogit = lib.strings.removeSuffix ".git" repo;
-      repo-parts = lib.strings.splitString "/" repo-nogit;
-      user = builtins.elemAt repo-parts 0;
-      repo-name = builtins.elemAt repo-parts 1;
-      mkSafe = str: lib.stringAsChars (c: if builtins.match "^[A-Za-z0-9_]$" c != null then c else "_") str;
+    to-identifier = lib.stringAsChars (c: if builtins.match "[A-Za-z0-9_]" c != null then c else "_");
+    served-repos = map ({ repo, rev, subdomain, path }: let
+      user-repo = lib.removeSuffix ".git" repo;
     in {
-      repo = repo-nogit + ".git";
-      rev = rev;
-      subdomain = lib.strings.removeSuffix "." subdomain;
-      path = if path != null then
-        lib.strings.removeSuffix "/" (lib.strings.removePrefix "/" path)
-             else "${user}/${repo-name}";
-      fs = "git_${user}_${mkSafe repo-name}_${mkSafe rev}";
-    };
-    processed-repos = map processRepo app.served-repositories;
-    subdomain-groups = lib.groupBy (entry: entry.subdomain) processed-repos;
-    mkFsConfig = e:
-      ''
-      filesystem ${e.fs} git {
-          repository ${config.services.forgejo.stateDir}/repositories/${e.repo}
-          revision ${e.rev}
-      }
-      '';
-    mkVhostEntry = e: ''
-      redir /${e.path} /${e.path}/
-      handle_path /${e.path}/* {
-          fs ${e.fs}
-          file_server
-      }
-      '';
-    mkVhosts = groups:
-      lib.mapAttrs' (sub: entries:
-        lib.nameValuePair "${sub}.${config.site.domain}" {
-          extraConfig = lib.concatStringsSep "\n" (map mkVhostEntry entries ++ [
-            ''
-            handle {
-                respond 404
-            }
-            ''
-          ]);
-        }
-      ) groups;
-    caddy-user-conf = if app.default-user-redirect != null then
-      let user = app.default-user-redirect; in
+      inherit rev;
+      repo = "${user-repo}.git";
+      subdomain = lib.removeSuffix "." subdomain;
+      path = if path != null then lib.removeSuffix "/" (lib.removePrefix "/" path) else user-repo;
+      fs = "git_${dirOf user-repo}_${to-identifier (baseNameOf user-repo)}_${to-identifier rev}";
+    }) app.served-repositories;
+    user-redirect-config = lib.optionalString (app.default-user-redirect != null) (let
+      user = app.default-user-redirect;
+    in
       ''
       @not_${user} {
           not path /${user}/*
@@ -320,24 +277,43 @@ in {
               }
           }
       }
-      '' else "";
+      '');
   in {
-    globalConfig = lib.mkAfter (lib.concatStringsSep "\n" (map mkFsConfig processed-repos));
-    virtualHosts =
-      (mkVhosts subdomain-groups) //
-      {
-        "git.${config.site.domain}".extraConfig =
-          "redir ${app.url}{uri} 301";
-        # handles are tried in order, so the catch-all goes last
-        "${app.domain}".extraConfig = ''
-          route {
-          ${captcha-config}${caddy-user-conf}
-          handle {
-              rewrite /user/login /user/oauth2/authelia
-              reverse_proxy 127.0.0.1:${toString app.port}
+    globalConfig = lib.mkAfter (lib.concatMapStringsSep "\n" (e:
+      ''
+      filesystem ${e.fs} git {
+          repository ${app.dir}/repositories/${e.repo}
+          revision ${e.rev}
+      }
+      '') served-repos);
+    virtualHosts = lib.mapAttrs' (subdomain: entries:
+      lib.nameValuePair "${subdomain}.${config.site.domain}" {
+        extraConfig = lib.concatMapStrings (e: ''
+          redir /${e.path} /${e.path}/
+          handle_path /${e.path}/* {
+              fs ${e.fs}
+              file_server
           }
+
+        '') entries + ''
+          handle {
+              respond 404
           }
         '';
-      };
+      }) (lib.groupBy (e: e.subdomain) served-repos)
+    // {
+      "git.${config.site.domain}".extraConfig =
+        "redir ${app.url}{uri} 301";
+      # handles are tried in order, so the catch-all goes last
+      "${app.domain}".extraConfig = ''
+        route {
+        ${captcha-config}${user-redirect-config}
+        handle {
+            rewrite /user/login /user/oauth2/authelia
+            reverse_proxy 127.0.0.1:${toString app.port}
+        }
+        }
+      '';
+    };
   };
 }

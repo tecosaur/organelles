@@ -1,8 +1,8 @@
 { config, lib, pkgs, ... }:
 
-# Beside the primary alone, so a Login With Device approval
-# and the WebSocket awaiting it meet in one process. Attachments and Sends
-# stay on whichever host received them.
+# Runs only beside the primary, as a Login With Device approval has to reach the
+# process holding the WebSocket that waits for it. Attachments and Sends stay on
+# the host that received them.
 
 let
   app = config.site.apps.vaultwarden;
@@ -15,12 +15,11 @@ in {
       dbBackend = "postgresql";
       config = {
         DOMAIN = app.url;
-        # The primary, by PGHOST and PGPORT; ident authenticates the system user as the role
+        # PGHOST and PGPORT give the primary, and ident signs in the system user
         DATABASE_URL = "postgresql://vaultwarden@/vaultwarden";
         ROCKET_ADDRESS = "::";
         ROCKET_PORT = app.port;
-        # .pem is appended; differing between members, it would sign
-        # everyone out at each failover
+        # Vaultwarden appends .pem. If hosts had different keys, each failover would sign everyone out.
         RSA_KEY_FILENAME = lib.removeSuffix ".pem" app.secrets."rsa_key.pem".credential;
         SIGNUPS_ALLOWED = false;
         # Authelia guards the admin page instead
@@ -29,7 +28,7 @@ in {
         TEMPLATES_FOLDER = toString (pkgs.writeTextDir "scss/user.vaultwarden.scss.hbs"
           (import ./theme.nix { inherit (config.site) accent; }));
         SSO_ENABLED = true;
-        # the master password still signs in: the way back if Authelia is down
+        # the master password still works if Authelia is down
         SSO_ONLY = false;
         SSO_AUTHORITY = config.site.apps.authelia.url;
         SSO_CLIENT_ID = "vaultwarden";

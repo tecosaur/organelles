@@ -28,27 +28,29 @@
 
 let
   app = config.site.apps.paperless;
-  django-allauth-oidc-config = {
-    OAUTH_PKCE_ENABLED = true;
-    APPS = [
-      {
-        provider_id = "authelia";
-        name = "Single Sign On";
-        client_id = "paperless";
-        secret = "##oidc_secret##";
-        settings = {
-          fetch_userinfo = true;
-          oauth_pkce_enabled = true;
-          server_url = "${config.site.apps.authelia.url}/.well-known/openid-configuration";
-          token_auth_method = "client_secret_basic";
-        };
-      }
-    ];
-    SCOPE = [ "openid" "email" "profile" "groups" ];
-  };
-  secret-env = pkgs.writeText "paperless-secret-env" (lib.toShellVars ({
-    PAPERLESS_SOCIALACCOUNT_PROVIDERS =
-      builtins.toJSON { openid_connect = django-allauth-oidc-config; };
+  data-dir = "/data/paperless";
+  secrets-dir = "/run/paperless-secrets";
+  env-template = pkgs.writeText "paperless-secret-env" (lib.toShellVars ({
+    PAPERLESS_SOCIALACCOUNT_PROVIDERS = builtins.toJSON {
+      openid_connect = {
+        OAUTH_PKCE_ENABLED = true;
+        APPS = [
+          {
+            provider_id = "authelia";
+            name = "Single Sign On";
+            client_id = "paperless";
+            secret = "##oidc_secret##";
+            settings = {
+              fetch_userinfo = true;
+              oauth_pkce_enabled = true;
+              server_url = "${config.site.apps.authelia.url}/.well-known/openid-configuration";
+              token_auth_method = "client_secret_basic";
+            };
+          }
+        ];
+        SCOPE = [ "openid" "email" "profile" "groups" ];
+      };
+    };
   } // lib.optionalAttrs config.site.apps.llm.enabled {
     PAPERLESS_AI_LLM_API_KEY = "##llm_api_key##";
   }) + "\n");
@@ -61,7 +63,7 @@ in {
   services.paperless = {
     enable = true;
     port = app.port;
-    dataDir = "/data/paperless";
+    dataDir = data-dir;
     configureTika = true;
     passwordFile = app.secrets.admin-password.decrypted;
     settings = {
@@ -90,20 +92,20 @@ in {
       PAPERLESS_AI_LLM_EMBEDDING_BACKEND = "openai-like";
       PAPERLESS_AI_LLM_EMBEDDING_MODEL = "embedding";
     });
-    environmentFile = "/run/paperless-secrets/env-file";
+    environmentFile = "${secrets-dir}/env-file";
   };
 
   system.activationScripts.paperless-env-file = {
     deps = [ "agenix" ];
     text = ''
       # root's alone: systemd reads EnvironmentFile before dropping privileges
-      mkdir -p /run/paperless-secrets
-      chmod -R 700 /run/paperless-secrets
-      cp ${secret-env} /run/paperless-secrets/env-file
-      ${lib.getExe pkgs.replace-secret} '##oidc_secret##' '${app.auth.clients.paperless.secret.decrypted}' /run/paperless-secrets/env-file
+      mkdir -p ${secrets-dir}
+      chmod -R 700 ${secrets-dir}
+      cp ${env-template} ${secrets-dir}/env-file
+      ${lib.getExe pkgs.replace-secret} '##oidc_secret##' '${app.auth.clients.paperless.secret.decrypted}' ${secrets-dir}/env-file
       ${lib.optionalString config.site.apps.llm.enabled
-        "${lib.getExe pkgs.replace-secret} '##llm_api_key##' '${config.site.apps.llm.secrets.api-key.decrypted}' /run/paperless-secrets/env-file"}
-      chmod 400 /run/paperless-secrets/env-file
+        "${lib.getExe pkgs.replace-secret} '##llm_api_key##' '${config.site.apps.llm.secrets.api-key.decrypted}' ${secrets-dir}/env-file"}
+      chmod 400 ${secrets-dir}/env-file
     '';
   };
 
@@ -117,7 +119,7 @@ in {
     [ "paperless-scheduler" "paperless-task-queue" "paperless-consumer" "paperless-web" "paperless-exporter" ]
     (_: { serviceConfig.UMask = lib.mkForce "0027"; })
     // {
-      # configureTika's gotenberg exports over OTLP by default, to a collector nothing runs
+      # Gotenberg exports over OTLP by default, but there is no collector
       gotenberg.environment = {
         OTEL_METRICS_EXPORTER = "none";
         OTEL_TRACES_EXPORTER = "none";

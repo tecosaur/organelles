@@ -4,12 +4,11 @@ let
   llm = config.site.apps.llm;
   llama-cpp = (import ./llama-cpp.nix pkgs).override { vulkanSupport = true; };
   pool = llm.remotes ++ lib.optional llm.local ":${toString llm.port}";
-  lb-policy = if llm.local-fallback || lib.length pool < 2 then "first" else "round_robin";
   pool-proxy =
     ''
     reverse_proxy {
         to ${lib.concatStringsSep " " pool}
-        lb_policy ${lb-policy}
+        lb_policy ${if llm.local-fallback || lib.length pool < 2 then "first" else "round_robin"}
         health_uri /health
         health_interval 10s
         health_timeout 5s
@@ -116,8 +115,7 @@ in lib.mkMerge [
   })
 
   (lib.mkIf llm.embedding.enable {
-    # `services.llama-cpp` only defines a single instance, so the embedding
-    # server is its own unit.
+    # `services.llama-cpp` only allows one instance
     systemd.services.llama-cpp-embedding = {
       description = "llama.cpp embedding server";
       after = [ "network.target" ];
@@ -132,8 +130,7 @@ in lib.mkMerge [
           "--alias" "embedding"
           "--embeddings"
           "--pooling" "last"
-          # A non-causal encoder processes an input in one batch, so the batch
-          # sizes cap how much can be embedded at once.
+          # Each input has to fit in one batch, so these limit its length
           "--batch-size" "8192"
           "--ubatch-size" "8192"
           "--n-gpu-layers" "99"

@@ -32,13 +32,12 @@ in {
 
   systemd.services.ntfy-sh = {
     serviceConfig = {
-      # Static user, so data-mounts binds the state directory and the
-      # existing files keep their owner.
+      # Static, so data-mounts can bind the state directory and its files keep their owner
       DynamicUser = lib.mkForce false;
       User = ntfy-user;
       Group = ntfy-user;
       EnvironmentFile = app.secrets.webpush-keys-env.decrypted;
-      StateDirectory = lib.mkForce "${baseNameOf app.dir}";
+      StateDirectory = lib.mkForce (baseNameOf app.dir);
     };
   };
 

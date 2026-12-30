@@ -2,27 +2,22 @@
 
 let
   app = config.site.apps.tandoor;
-  oidc-config = {
-    OAUTH_PKCE_ENABLED = true;
-    APPS = [{
-      provider_id = "authelia";
-      name = "Authelia";
-      client_id = "tandoor";
-      secret = "##oidc_secret##";
-      settings = {
-        server_url = "${config.site.apps.authelia.url}/.well-known/openid-configuration";
-        token_auth_method = "client_secret_basic";
-      };
-    }];
-    SCOPE = [ "openid" "email" "profile" ];
-  };
-  oidc-template = pkgs.writeText "tandoor-oidc.json" (builtins.toJSON { openid_connect = oidc-config; });
-  tandoor-start = pkgs.writeShellScript "tandoor-start" ''
-    export SOCIALACCOUNT_PROVIDERS="$(< "$RUNTIME_DIRECTORY/oidc.json")"
-    export FDC_API_KEY="$(< ${app.secrets.fdc-api-key.credential})"
-    exec ${config.services.tandoor-recipes.package.python.pkgs.gunicorn}/bin/gunicorn recipes.wsgi \
-        --workers 3 --threads 2 --timeout 60 --access-logfile - --error-logfile - --log-level info
-  '';
+  oidc-template = pkgs.writeText "tandoor-oidc.json" (builtins.toJSON {
+    openid_connect = {
+      OAUTH_PKCE_ENABLED = true;
+      APPS = [{
+        provider_id = "authelia";
+        name = "Authelia";
+        client_id = "tandoor";
+        secret = "##oidc_secret##";
+        settings = {
+          server_url = "${config.site.apps.authelia.url}/.well-known/openid-configuration";
+          token_auth_method = "client_secret_basic";
+        };
+      }];
+      SCOPE = [ "openid" "email" "profile" ];
+    };
+  });
 in {
   site.apps.tandoor.enabled = true;
 
@@ -42,8 +37,7 @@ in {
             outputHash = "sha256-NbTTKtMc+5NcOi6B2EU3l+9On9HGB1xEcpccKIgxVMI=";
           };
         });
-        # Upstream generates this from git metadata, but fetchFromGitHub
-        # provides no .git, so the shipped placeholders survive the build.
+        # Upstream generates this from .git, which fetchFromGitHub leaves out
         version-info = version: pkgs.writeText "tandoor-version-info.py" ''
           TANDOOR_VERSION = "${version}"
           TANDOOR_REF = "${src.rev}"
@@ -105,7 +99,12 @@ in {
     '';
     serviceConfig = {
       UMask = lib.mkForce "0027";
-      ExecStart = lib.mkForce tandoor-start;
+      ExecStart = lib.mkForce (pkgs.writeShellScript "tandoor-start" ''
+        export SOCIALACCOUNT_PROVIDERS="$(< "$RUNTIME_DIRECTORY/oidc.json")"
+        export FDC_API_KEY="$(< ${app.secrets.fdc-api-key.credential})"
+        exec ${config.services.tandoor-recipes.package.python.pkgs.gunicorn}/bin/gunicorn recipes.wsgi \
+            --workers 3 --threads 2 --timeout 60 --access-logfile - --error-logfile - --log-level info
+      '');
     };
   };
 

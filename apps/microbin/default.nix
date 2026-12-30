@@ -4,13 +4,6 @@ let
   app = config.site.apps.microbin;
   short-domain = "${app.short-subdomain}.${config.site.domain}";
   backend = "127.0.0.1:${toString app.port}";
-  caddy-static-assets-filter =
-    ''
-    handle_path /static/* {
-        root ${config.site.assets}/microbin
-        file_server
-    }
-    '';
   caddy-unauth-filter =
     ''
     @unauth-html {
@@ -97,7 +90,11 @@ in {
   };
   services.caddy.virtualHosts.${app.domain}.extraConfig =
     ''
-    ${caddy-static-assets-filter}
+    handle_path /static/* {
+        root ${config.site.assets}/microbin
+        file_server
+    }
+
     route /raw/* {
         reverse_proxy ${backend} {
             header_down Content-Type "text/plain; charset=UTF-8"

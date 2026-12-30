@@ -2,16 +2,13 @@
 
 let
   app = config.site.apps.rustical;
-  rustical-start = pkgs.writeShellScript "rustical-start" ''
-    export RUSTICAL_OIDC__CLIENT_SECRET="$(< ${app.auth.clients.rustical.secret.credential})"
-    exec ${lib.getExe config.services.rustical.package} serve
-  '';
 in {
   site.apps.rustical.enabled = true;
 
-  systemd.services.rustical.serviceConfig = {
-    ExecStart = lib.mkForce rustical-start;
-  };
+  systemd.services.rustical.serviceConfig.ExecStart = lib.mkForce (pkgs.writeShellScript "rustical-start" ''
+    export RUSTICAL_OIDC__CLIENT_SECRET="$(< ${app.auth.clients.rustical.secret.credential})"
+    exec ${lib.getExe config.services.rustical.package} serve
+  '');
 
   services.rustical = {
     enable = true;

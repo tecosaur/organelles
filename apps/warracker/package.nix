@@ -76,7 +76,6 @@ EOF
     runHook postInstall
   '';
 
-  # Simple import verification.
   pythonImportsCheck = [ "backend" ];
 
   meta = with lib; {

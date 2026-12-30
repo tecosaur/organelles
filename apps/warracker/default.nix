@@ -3,19 +3,7 @@
 let
   app = config.site.apps.warracker;
   warracker-user = "warracker";
-  warracker-pkg = pkgs.callPackage ./package.nix {  };
-  warracker-config = {
-    registration_enabled = false;
-    email_base_url = app.url;
-    oidc_enabled = true;
-    oidc_only_mode = true;
-    oidc_skip_login_screen = true;
-    oidc_client_id = "warracker";
-    oidc_provider_name = "authelia";
-    oidc_issuer_url = config.site.apps.authelia.url;
-    oidc_scope = "openid email profile groups";
-    oidc_admin_group = "admin";
-  };
+  warracker-pkg = pkgs.callPackage ./package.nix { };
 in {
   site.apps.warracker.enabled = true;
 
@@ -38,7 +26,18 @@ in {
       DB_USER = warracker-user;
       DB_PASSWORD = "";
       UPLOAD_FOLDER = "${app.dir}/uploads";
-      WARRACKER_FIXED_CONFIG = (pkgs.formats.json {}).generate "warracker.json" warracker-config;
+      WARRACKER_FIXED_CONFIG = (pkgs.formats.json {}).generate "warracker.json" {
+        registration_enabled = false;
+        email_base_url = app.url;
+        oidc_enabled = true;
+        oidc_only_mode = true;
+        oidc_skip_login_screen = true;
+        oidc_client_id = "warracker";
+        oidc_provider_name = "authelia";
+        oidc_issuer_url = config.site.apps.authelia.url;
+        oidc_scope = "openid email profile groups";
+        oidc_admin_group = "admin";
+      };
       OIDC_CLIENT_SECRET_FILE = app.auth.clients.warracker.secret.credential;
       SMTP_HOST = config.site.mail.connections.warracker.host;
       SMTP_PORT = toString config.site.mail.connections.warracker.port;

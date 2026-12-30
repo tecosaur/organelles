@@ -4,14 +4,10 @@ let
   app = config.site.apps.home-assistant;
   ha-state = "/var/lib/hass/state";
   ha-state-files = [ "home-assistant_v2.db" "automations.yaml" ];
-  hax-bambu = pkgs.home-assistant.python3Packages.callPackage ./packages/ha-bambu.nix { };
-  hax-bom = pkgs.home-assistant.python3Packages.callPackage ./packages/ha-bom.nix { };
-  hax-vzug = pkgs.home-assistant.python3Packages.callPackage ./packages/ha-vzug.nix { };
 in {
   site.apps.home-assistant.enabled = true;
 
-  # Only a directory can be bind-mounted, and some of this state is loose files;
-  # linking them into one gathers it all under a single mount.
+  # Only a directory can be bind-mounted, so loose state files are moved into one and linked back
   systemd.services.home-assistant.preStart = lib.mkBefore ''
     # Not mkdir: data-mounts binds this, and creating it would mask a failed mount.
     [ -d ${ha-state} ] || { echo "hass: ${ha-state} is missing" >&2; exit 1; }
@@ -67,11 +63,12 @@ in {
       "wiim"
       "zeroconf"
     ];
-    customComponents = with pkgs.home-assistant-custom-components; [
-      adaptive_lighting
-      hax-bambu
-      hax-bom
-      hax-vzug
+    customComponents = [
+      pkgs.home-assistant-custom-components.adaptive_lighting
+    ] ++ map (package: pkgs.home-assistant.python3Packages.callPackage package { }) [
+      ./packages/ha-bambu.nix
+      ./packages/ha-bom.nix
+      ./packages/ha-vzug.nix
     ];
     customLovelaceModules = with pkgs.home-assistant-custom-lovelace-modules; [
       mushroom

@@ -3,28 +3,12 @@
 let
   app = config.site.apps.mealie;
   mealie-user = "mealie";
-  darkenHex = rgb: let
-    min = a: b: if a < b then a else b;
-    max = a: b: if a > b then a else b;
-    clamp = lo: hi: x: max lo (min hi x);
-    hexDigits = lib.stringToCharacters "0123456789abcdef";
-    toHex = n:
-      let
-        nn = clamp 0 255 n;
-        hi = builtins.floor (nn / 16);
-        lo = builtins.floor (nn - hi * 16);
-      in
-        (builtins.elemAt hexDigits hi) + (builtins.elemAt hexDigits lo);
-      r = lib.trivial.fromHexString (builtins.substring 1 2 rgb);
-      g = lib.trivial.fromHexString (builtins.substring 3 2 rgb);
-      b = lib.trivial.fromHexString (builtins.substring 5 2 rgb);
-      mean = (r + g + b) / 3.0;
-      mk = orig: orig * 0.5 + mean * 0.2;
-      r2 = mk r;
-      g2 = mk g;
-      b2 = mk b;
+  darkenHex = hex: let
+    channels = map (start: lib.fromHexString (builtins.substring start 2 hex)) [ 1 3 5 ];
+    mean = lib.foldl' builtins.add 0 channels / 3.0;
+    darken = channel: builtins.floor (channel * 0.5 + mean * 0.2);
   in
-    "#${toHex r2}${toHex g2}${toHex b2}";
+    "#" + lib.concatMapStrings (channel: lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString (darken channel)))) channels;
 in {
   site.apps.mealie.enabled = true;
 
@@ -54,20 +38,18 @@ in {
       THEME_DARK_PRIMARY = config.site.accent.primary;
       THEME_DARK_SECONDARY = darkenHex config.site.accent.primary;
       LOG_LEVEL = "DEBUG";
-    } // (if config.site.apps.llm.enabled then {
+    } // lib.optionalAttrs config.site.apps.llm.enabled {
       OPENAI_BASE_URL = "${config.site.apps.llm.url}/v1";
       OPENAI_MODEL = "llm";
       OPENAI_API_KEY_FILE = config.site.apps.llm.secrets.api-key.credentials.mealie;
       OPENAI_WORKERS = "1";
-    } else {});
+    };
     credentialsFile = app.secrets.credentials-env.decrypted;
   };
 
-  systemd.services.mealie = let
-    dependencies = [ "postgresql.service" ];
-  in {
-    after = dependencies;
-    requires = dependencies;
+  systemd.services.mealie = {
+    after = [ "postgresql.service" ];
+    requires = [ "postgresql.service" ];
     serviceConfig.ExecStart = lib.mkForce (pkgs.writeShellScript "mealie-start" ''
       export OIDC_CLIENT_SECRET="$(< ${app.auth.clients.mealie.secret.credential})"
       exec ${lib.getExe config.services.mealie.package}

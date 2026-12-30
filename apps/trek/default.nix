@@ -3,46 +3,30 @@
 let
   trek = config.site.apps.trek;
   trek-pkg = pkgs.callPackage ./package.nix { };
-  # A tree of links to the package: the server writes beside its own location.
+  # Links to the package, as the server writes beside its own files
   trek-runtime = "${trek.dir}/runtime";
   trek-plugins-dir = "${trek-runtime}/server/data/plugins";
   trek-secrets-env = "/run/trek/secrets.env";
-  # Where TREK itself keeps it: server/data is linked to ${trek.dir}/data.
+  # Where TREK itself keeps it, as server/data is linked to ${trek.dir}/data
   trek-encryption-key = "${trek.dir}/data/.encryption_key";
-  # Authoritative: dropping a plugin from here uninstalls it on the next start.
-  trek-plugins = map trek-fetch-plugin [
+  # Removing a plugin from here uninstalls it on the next start
+  trek-plugins = [
     {
       id = "flight-tracker";
-      src = "fbnlrz/trek-track@v2.0.0";
-      hash = "sha256-r++zNN+tzjKLSLIvSSlc8jKRPCA6jRIEYfhe25r9MO0=";
+      src = pkgs.fetchzip {
+        name = "trek-plugin-flight-tracker";
+        url = "https://github.com/fbnlrz/trek-track/archive/v2.0.0.tar.gz";
+        hash = "sha256-r++zNN+tzjKLSLIvSSlc8jKRPCA6jRIEYfhe25r9MO0=";
+        postFetch = ''
+          find $out -name '*.html' -exec ${lib.getExe trek-pkg.injectUi} {} +
+        '';
+      };
       settings.aerodatabox_key = trek.secrets.aerodatabox-key.credential;
     }
   ];
-  trek-fetch-plugin = { id, src, hash, settings ? { } }:
-    let parts = builtins.match "([^/]+)/([^@]+)@(.+)" src; in
-    if parts == null
-    then throw ''trek: plugin source must be "owner/repo@rev", got "${src}"''
-    else {
-      inherit id settings;
-      src = pkgs.fetchzip {
-        name = "trek-plugin-${id}";
-        url = "https://github.com/${builtins.elemAt parts 0}/${
-          builtins.elemAt parts 1}/archive/${builtins.elemAt parts 2}.tar.gz";
-        inherit hash;
-        # In the fetch, so the hash covers what is actually served.
-        postFetch = ''
-          find $out -name '*.html' -exec ${
-            lib.getExe trek-pkg.passthru.injectUi} {} +
-        '';
-      };
-    };
-  trek-plugin-manifest = pkgs.writeText "trek-plugins" (lib.concatMapStrings
-    (p: "${p.id} ${p.src}\n") trek-plugins);
-  # Plugins have no operator-level surface (unlike the API keys, which are env
-  # vars), so this drives TREK's own services: the admin API needs a session, and
-  # an OIDC-only instance has no credential to present. The container is created
-  # but never initialised, so no boot hook runs and no plugin is spawned here; the
-  # server activates every enabled row when it starts.
+  # Plugins can't be set up through environment variables, and the admin API needs a
+  # session, which an OIDC-only instance can't give a script. So this calls TREK's own
+  # services, without starting any plugin: the server does that for each enabled one.
   trek-reconcile = pkgs.writeText "trek-reconcile.js" ''
     process.env.NODE_ENV = 'production';
 
@@ -142,10 +126,8 @@ in {
       FORCE_HTTPS = "false";
       COOKIE_SECURE = "true";
       TREK_PLUGINS_DIR = trek-plugins-dir;
-      # "Someone other than the admin owns the config": Nix does. This is what
-      # makes MAPBOX_ACCESS_TOKEN take effect, and it locks the operator-supplied
-      # settings in the admin UI along with UI backup/restore, plugin sideloading
-      # and the home-server integrations (Immich, AirTrail).
+      # Needed for MAPBOX_ACCESS_TOKEN to take effect. It also locks these settings, backups,
+      # plugin sideloading and the Immich and AirTrail integrations in the admin UI.
       TREK_MANAGED = "true";
       OIDC_ISSUER = config.site.apps.authelia.url;
       OIDC_CLIENT_ID = "trek";
@@ -182,7 +164,7 @@ in {
       while read -r id path; do
         cp -r "$path" ${trek-plugins-dir}/"$id"
         chmod -R u+w ${trek-plugins-dir}/"$id"
-      done < ${trek-plugin-manifest}
+      done < ${pkgs.writeText "trek-plugins" (lib.concatMapStrings (p: "${p.id} ${p.src}\n") trek-plugins)}
 
       umask 077
       # Managed mode insists the at-rest key arrive by env rather than be found in
@@ -202,7 +184,7 @@ in {
     serviceConfig = {
       User = "trek";
       Group = "trek";
-      ExecStart = "${lib.getExe trek-pkg}";
+      ExecStart = lib.getExe trek-pkg;
       Restart = "on-failure";
       RestartSec = 10;
       StateDirectory = "trek trek/runtime trek/runtime/server";
@@ -210,7 +192,6 @@ in {
       RuntimeDirectoryMode = "0700";
       WorkingDirectory = "${trek-runtime}/server";
       EnvironmentFile = "-${trek-secrets-env}";
-      # Hardening
       NoNewPrivileges = true;
       ProtectSystem = "strict";
       ProtectHome = true;

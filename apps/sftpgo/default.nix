@@ -2,70 +2,11 @@
 
 let
   app = config.site.apps.sftpgo;
-  sftpgo-user = "sftpgo";
-  sftpgo-pkg = pkgs.callPackage ./package.nix { };
-  sftpgo-admin-user = "admin";
+  home-root = "/data/home";
   webdav-prefix = "/dav";
-  admin-password = app.secrets.admin-password.credential;
-  sftpgo-exec = pkgs.writeShellScript "sftpgo-start" ''
-    export SFTPGO_DEFAULT_ADMIN_USERNAME="${sftpgo-admin-user}"
-    export SFTPGO_DEFAULT_ADMIN_PASSWORD="$(< ${admin-password})"
-    exec ${sftpgo-pkg}/bin/sftpgo serve ${utils.escapeSystemdExecArgs config.services.sftpgo.extraArgs}
-  '';
-  # The username and display name of whoever is signing in
-  username = "{{.Name}}";
-  display-name = "{{.IDPFieldname}}";
+  admin-user = "admin";
   read-only = [ "list" "download" "copy" ];
-  folders = {
-    backedup.path = "/data/home/backedup";
-    # Mounted where it already is in each home, as SFTPGo creates a mount's directory
-    homes = {
-      path = "/data/home";
-      mounts = [ { virtual_path = "/Backed up/${display-name}"; subpath = "${username}/Backed up/${display-name}"; } ];
-    };
-    shared = {
-      path = "/data/home/shared";
-      mounts = [ { virtual_path = "/Shared"; } { virtual_path = "/Public"; subpath = display-name; } ];
-      permissions = { "/Shared" = read-only; "/Shared/${display-name}" = [ "*" ]; };
-    };
-  } // lib.optionalAttrs config.services.immich.enable {
-    immich = {
-      path = "${config.services.immich.mediaLocation}/library";
-      mounts = [ { virtual_path = "/Photos"; subpath = username; } ];
-      permissions."/Photos" = read-only;
-    };
-  } // lib.optionalAttrs config.services.paperless.enable {
-    paperless = {
-      path = "${config.services.paperless.mediaDir}/documents/archive";
-      mounts = [ { virtual_path = "/Documents/Archive"; subpath = username; } ];
-      permissions."/Documents/Archive" = read-only;
-    };
-  };
-  user = {
-    status = 1;
-    inherit username;
-    email = "{{.IDPFieldemail}}";
-    home_dir = "/data/home/${username}";
-    permissions = lib.mergeAttrsList ([ { "/" = [ "*" ]; } ] ++ lib.mapAttrsToList (_: folder: folder.permissions or { }) folders);
-    virtual_folders = lib.concatLists (lib.mapAttrsToList (name: folder: map (mount: { inherit name; } // mount) (folder.mounts or [ ])) folders);
-  };
-  # Entries are matched by name, so renaming one leaves the old one in the database
-  data = {
-    version = 17;
-    folders = lib.mapAttrsToList (name: folder: { inherit name; mapped_path = folder.path; }) folders;
-    event_actions = [ {
-      name = "Auto-create users";
-      type = 13; # identity provider account check
-      options.idp_config = { mode = 0; template_user = builtins.toJSON user; }; # create or update
-    } ];
-    event_rules = [ {
-      name = "Auto-create OIDC user";
-      status = 1;
-      trigger = 7; # identity provider login
-      conditions.idp_login_event = 1; # users, not admins
-      actions = [ { name = "Auto-create users"; order = 1; relation_options.execute_sync = true; } ];
-    } ];
-  };
+  inherit (config.services) immich paperless;
 in {
   site.apps.sftpgo.enabled = true;
 
@@ -73,12 +14,53 @@ in {
 
   services.sftpgo = {
     enable = true;
-    user = sftpgo-user;
+    user = "sftpgo";
     group = "users";
-    package = sftpgo-pkg;
-    extraReadWriteDirs = [ "/data/home" ];
+    package = pkgs.callPackage ./package.nix { };
+    extraReadWriteDirs = [ home-root ];
     dataDir = app.dir;
-    loadDataFile = pkgs.writeText "sftpgo-data.json" (builtins.toJSON data);
+    # Entries are matched by name, so a renamed one has to be deleted by hand
+    loadDataFile = pkgs.writeText "sftpgo-data.json" (builtins.toJSON {
+      version = 17;
+      folders = [
+        { name = "backedup"; mapped_path = "${home-root}/backedup"; }
+        { name = "homes"; mapped_path = home-root; }
+      ] ++ lib.optional immich.enable { name = "immich"; mapped_path = "${immich.mediaLocation}/library"; }
+        ++ lib.optional paperless.enable { name = "paperless"; mapped_path = "${paperless.mediaDir}/documents/archive"; }
+        ++ [ { name = "shared"; mapped_path = "${home-root}/shared"; } ];
+      event_actions = [ {
+        name = "Auto-create users";
+        type = 13; # identity provider account check
+        options.idp_config.mode = 0; # create or update
+        options.idp_config.template_user = builtins.toJSON {
+          status = 1;
+          username = "{{.Name}}";
+          email = "{{.IDPFieldemail}}";
+          home_dir = "${home-root}/{{.Name}}";
+          permissions = {
+            "/" = [ "*" ];
+            "/Shared" = read-only;
+            "/Shared/{{.IDPFieldname}}" = [ "*" ];
+          } // lib.optionalAttrs immich.enable { "/Photos" = read-only; }
+            // lib.optionalAttrs paperless.enable { "/Documents/Archive" = read-only; };
+          virtual_folders = [
+            { name = "homes"; virtual_path = "/Backed up/{{.IDPFieldname}}"; subpath = "{{.Name}}/Backed up/{{.IDPFieldname}}"; }
+          ] ++ lib.optional immich.enable { name = "immich"; virtual_path = "/Photos"; subpath = "{{.Name}}"; }
+            ++ lib.optional paperless.enable { name = "paperless"; virtual_path = "/Documents/Archive"; subpath = "{{.Name}}"; }
+            ++ [
+              { name = "shared"; virtual_path = "/Shared"; }
+              { name = "shared"; virtual_path = "/Public"; subpath = "{{.IDPFieldname}}"; }
+            ];
+        };
+      } ];
+      event_rules = [ {
+        name = "Auto-create OIDC user";
+        status = 1;
+        trigger = 7; # identity provider login
+        conditions.idp_login_event = 1; # users, not admins
+        actions = [ { name = "Auto-create users"; order = 1; relation_options.execute_sync = true; } ];
+      } ];
+    });
     settings = {
       common = {
         upload_mode = 2;
@@ -139,7 +121,7 @@ in {
           };
           branding = {
             web_client = {
-              name = "${config.site.domain}";
+              name = config.site.domain;
               short_name = "Files Web";
             };
             web_admin.short_name = "Files Admin";
@@ -149,18 +131,20 @@ in {
     };
   };
 
-  users.users.${sftpgo-user}.extraGroups =
-    (lib.optional config.services.immich.enable "immich") ++
-    (lib.optional config.services.paperless.enable "paperless");
+  users.users.sftpgo.extraGroups = lib.optional immich.enable "immich" ++ lib.optional paperless.enable "paperless";
 
   # Its unit won't start without this. The colons leave one that exists as it is.
-  systemd.tmpfiles.rules = [ "d /data/home :0770 :${sftpgo-user} :users - -" ];
+  systemd.tmpfiles.rules = [ "d ${home-root} :0770 :sftpgo :users - -" ];
 
   services.authelia-online.units = [ "sftpgo" ];
   systemd.services.sftpgo = {
     environment.SFTPGO_LOADDATA_MODE = "0"; # update what already exists
     serviceConfig = {
-      ExecStart = lib.mkForce sftpgo-exec;
+      ExecStart = lib.mkForce (pkgs.writeShellScript "sftpgo-start" ''
+        export SFTPGO_DEFAULT_ADMIN_USERNAME="${admin-user}"
+        export SFTPGO_DEFAULT_ADMIN_PASSWORD="$(< ${app.secrets.admin-password.credential})"
+        exec ${lib.getExe' config.services.sftpgo.package "sftpgo"} serve ${utils.escapeSystemdExecArgs config.services.sftpgo.extraArgs}
+      '');
       UMask = lib.mkForce "0007";
       Restart = "always";
       RestartSec = 5;

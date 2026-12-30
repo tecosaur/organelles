@@ -3,8 +3,7 @@
 let
   app = config.site.apps.syncthing;
   lldap = config.site.apps.lldap;
-  domain = config.site.domain;
-  public-domain = "public.${domain}";
+  public-domain = "public.${config.site.domain}";
   my-computers = [ "tranquillity" "demure" "ict1634" ];
 in {
   site.apps.syncthing.enabled = true;

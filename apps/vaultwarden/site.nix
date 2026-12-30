@@ -25,7 +25,7 @@
       };
     };
     secrets = {
-      # named as Vaultwarden looks for it, its path less .pem given
+      # Vaultwarden is given the path without .pem, and appends it
       "rsa_key.pem" = { kind = "key"; generate = "rsa"; file-name = "vaultwarden-rsa.pem"; units = [ "vaultwarden" ]; };
     };
     mail = { sender = "noreply"; units = [ "vaultwarden" ]; };

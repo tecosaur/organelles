@@ -1,46 +1,38 @@
 { accent }:
 
-# The web vault's blues re-derived from the site's accent in OKLCH, its
-# slate greys tinted the same way. The newer tokens read hex palettes by
-# var(); the older ones are bare "r g b" triplets read as rgb(var(--x) / a),
-# so they hold "from <colour> r g b" and the browser converts. html:root and
-# html.theme_dark outrank the vault's own :root and .theme_dark.
+# Replaces the web vault's blues with shades of the site's accent, and tints its greys.
+# The vault reads its older variables as rgb(var(--x) / a), so they are set to
+# "from <colour> r g b" for the browser to convert. html:root and html.theme_dark
+# take precedence over the vault's own :root and .theme_dark.
 
 let
   shade = l: c: "oklch(from ${accent.primary} ${l} calc(c * ${c}) h)";
   tint = l: c: "oklch(from ${accent.primary} ${l} ${c} h)";
   rgb = colour: "from ${colour} r g b";
-  palette = name: steps: builtins.concatStringsSep "\n  " (map (s: "--color-${name}-${s.n}: ${s.v};") steps);
-  brand = palette "brand" [
-    { n = "050"; v = shade "0.97" "0.15"; }
-    { n = "100"; v = shade "0.93" "0.3"; }
-    { n = "200"; v = shade "0.88" "0.45"; }
-    { n = "300"; v = shade "0.81" "0.65"; }
-    { n = "400"; v = shade "0.74" "0.85"; }
-    { n = "500"; v = shade "0.64" "1"; }
-    { n = "600"; v = shade "0.57" "1"; }
-    { n = "700"; v = shade "0.47" "0.9"; }
-    { n = "800"; v = shade "0.41" "0.85"; }
-    { n = "900"; v = shade "0.34" "0.7"; }
-    { n = "950"; v = shade "0.28" "0.55"; }
-  ];
-  gray = palette "gray" [
-    { n = "050"; v = tint "0.985" "0.004"; }
-    { n = "100"; v = tint "0.94" "0.01"; }
-    { n = "200"; v = tint "0.9" "0.012"; }
-    { n = "300"; v = tint "0.82" "0.015"; }
-    { n = "400"; v = tint "0.68" "0.018"; }
-    { n = "500"; v = tint "0.55" "0.02"; }
-    { n = "600"; v = tint "0.45" "0.02"; }
-    { n = "700"; v = tint "0.37" "0.02"; }
-    { n = "800"; v = tint "0.28" "0.02"; }
-    { n = "900"; v = tint "0.21" "0.02"; }
-    { n = "950"; v = tint "0.13" "0.015"; }
-  ];
 in ''
   html:root {
-    ${brand}
-    ${gray}
+    --color-brand-050: ${shade "0.97" "0.15"};
+    --color-brand-100: ${shade "0.93" "0.3"};
+    --color-brand-200: ${shade "0.88" "0.45"};
+    --color-brand-300: ${shade "0.81" "0.65"};
+    --color-brand-400: ${shade "0.74" "0.85"};
+    --color-brand-500: ${shade "0.64" "1"};
+    --color-brand-600: ${shade "0.57" "1"};
+    --color-brand-700: ${shade "0.47" "0.9"};
+    --color-brand-800: ${shade "0.41" "0.85"};
+    --color-brand-900: ${shade "0.34" "0.7"};
+    --color-brand-950: ${shade "0.28" "0.55"};
+    --color-gray-050: ${tint "0.985" "0.004"};
+    --color-gray-100: ${tint "0.94" "0.01"};
+    --color-gray-200: ${tint "0.9" "0.012"};
+    --color-gray-300: ${tint "0.82" "0.015"};
+    --color-gray-400: ${tint "0.68" "0.018"};
+    --color-gray-500: ${tint "0.55" "0.02"};
+    --color-gray-600: ${tint "0.45" "0.02"};
+    --color-gray-700: ${tint "0.37" "0.02"};
+    --color-gray-800: ${tint "0.28" "0.02"};
+    --color-gray-900: ${tint "0.21" "0.02"};
+    --color-gray-950: ${tint "0.13" "0.015"};
     --color-primary-100: ${rgb (shade "0.93" "0.3")};
     --color-primary-600: ${rgb (shade "0.47" "0.9")};
     --color-primary-700: ${rgb (shade "0.38" "0.8")};

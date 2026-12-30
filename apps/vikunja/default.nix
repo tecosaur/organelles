@@ -3,17 +3,16 @@
 let
   app = config.site.apps.vikunja;
   vikunja-user = "vikunja";
-  vikunja-assets = builtins.path {
-    name = "vikunja-assets";
-    path = "${config.site.assets}/vikunja";
-  };
 in {
   site.apps.vikunja.enabled = true;
 
   services.vikunja = {
     enable = true;
     package = pkgs.callPackage ./package.nix {
-      inherit vikunja-assets;
+      vikunja-assets = builtins.path {
+        name = "vikunja-assets";
+        path = "${config.site.assets}/vikunja";
+      };
     };
     frontendScheme = "https";
     frontendHostname = app.domain;
@@ -56,9 +55,9 @@ in {
 
   services.postgresql = {
     enable = true;
-    ensureDatabases = [ config.services.vikunja.database.user ];
+    ensureDatabases = [ vikunja-user ];
     ensureUsers = [
-      { name = config.services.vikunja.database.user;
+      { name = vikunja-user;
         ensureDBOwnership = true;
       }
     ];
