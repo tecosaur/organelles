@@ -115,6 +115,12 @@ with subtest("mail is delivered to the right user and folder"):
     assert found == folders, found
     assert inbox(carol) == {"Carol's"}, inbox(carol)
 
+with subtest("Spamhaus is asked with the site's key"):
+    said = ask("deliver", messages={"from a listed server": "ada@example.org"}, address="11.2.2.2")
+    ask("folders_of", **ada, subjects=["from a listed server"])
+    listed, other = [ask("spam_result", **ada, subject=subject) for subject in ("from a listed server", "hers")]
+    assert "RBL_SPAMHAUS_SBL" in str(listed) and "SPAMHAUS" not in str(other), (said, listed, other)
+
 with subtest("users and apps cannot send as others"):
     said = ask("deliver", messages={"forged": "ada@example.org"}, sender="ben@example.org")
     found = ask("folders_of", **ada, subjects=["forged"])

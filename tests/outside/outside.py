@@ -34,6 +34,8 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 ZONE = "example.org"
 ELSEWHERE = {"A": "11.1.1.1", "AAAA": "2a12::1"}
+# An address on Spamhaus's blocklist, for queries with the site's key
+SPAMHAUS_LISTED = "2.2.2.11.tests-only-tests-only-tests-only-tests.zen.dq.spamhaus.net."
 # Not resolvable, as their clients only trust built-in CAs
 UNREACHABLE = {"raw.githubusercontent.com."}  # used by Librespeed
 
@@ -310,8 +312,10 @@ def zone_answer(name, type):
 
 
 def elsewhere(name, type):
+    if name.to_text() == SPAMHAUS_LISTED and type == "A":
+        return [rrset(name, 60, "A", "127.0.0.2")], []
     if name.labels[0].isdigit():
-        # A DNS blocklist lookup, never listed
+        # Any other DNS blocklist lookup, never listed
         return [], [soa(dns.name.Name(name.labels[-3:]))]
     if type in ELSEWHERE and name.to_text().lower() not in UNREACHABLE:
         return [rrset(name, 60, type, ELSEWHERE[type])], []

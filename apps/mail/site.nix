@@ -180,6 +180,12 @@ in {
     } // lib.optionalAttrs hosted ({
       bulwark-session = { kind = "key"; generate = "rand"; units = [ "bulwark" ]; };
       meilisearch-stalwart = { kind = "key"; generate = "meilisearch"; units = stalwart; };
+      spamhaus-key = {
+        kind = "credential";
+        description = "Spamhaus Data Query Service key, free for small sites from spamhaus.com; without one, Spamhaus refuses Stalwart's lookups";
+        optional = true;
+        units = stalwart;
+      };
     } // lib.optionalAttrs spills {
       s3-overflow-client = { kind = "key"; generate = "s3-key"; units = stalwart // blobs; };
     } // lib.listToAttrs (

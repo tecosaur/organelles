@@ -24,7 +24,7 @@ let
   file = secret: { "@type" = "File"; filePath = credential secret; };
   auth-domain = lib.removePrefix "https://" oidc.issuer;
   record = name: type: value: { inherit name type value; };
-  settings = pkgs.writeText "stalwart-settings.ndjson" (import ./stalwart-settings.nix { inherit lib; } addressing {
+  base-settings = pkgs.writeText "stalwart-settings.ndjson" (import ./stalwart-settings.nix { inherit lib; } addressing {
     inherit domain hostname public-ports dkim-selector max-message-bytes filing-script log-dir mta-sts;
     mesh-address = config.site.mesh.addresses.${this-host};
     acme = { contact = "postmaster@${domain}"; dns = { inherit (config.site.dns) provider; key = credential config.site.dns.key; }; };
@@ -65,10 +65,23 @@ let
       secret-file = credential app.secrets.stalwart-relay;
     };
   });
+  has-spamhaus-key = builtins.pathExists app.secrets.spamhaus-key.file;
+  # Copies of Stalwart's own rules, as its updates would undo an edit
+  settings = if !has-spamhaus-key then base-settings else pkgs.runCommand "stalwart-settings.ndjson" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    gzip -dc ${package.spam-filter}/spam-filter-rules.json.gz | jq -ce '
+      .SpamDnsblServer | map(select(.name | IN("STWT_RBL_SPAMHAUS_IP", "STWT_DBL_SPAMHAUS_DOMAIN")))
+      | if length == 2 then . else error("the Spamhaus rules have been renamed") end
+      | map(.enable = false,
+          (.name |= sub("STWT"; "KEYED") | .zone.else |= sub("(?<list>zen|dbl)\\.spamhaus\\.org"; "@spamhaus-key@.\(.list).dq.spamhaus.net")))
+      | { "@type": "upsert", object: "SpamDnsblServer", matchOn: ["name"], value: (map({ (.name): . }) | add) }
+    ' | cat ${base-settings} - > $out
+    grep -q "@spamhaus-key@.zen.dq.spamhaus.net" $out && grep -q "@spamhaus-key@.dbl.dq.spamhaus.net" $out
+  '';
   provision = import ./stalwart-provision.nix { inherit lib pkgs; } {
     inherit package cli addressing filing-script;
     http-port = app.port;
     recovery-port = app.ports.stalwart-recovery.port;
+    spamhaus-key-file = if has-spamhaus-key then credential app.secrets.spamhaus-key else "/dev/null";
   };
   start = pkgs.writeShellApplication {
     name = "stalwart-start";

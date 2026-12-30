@@ -31,7 +31,7 @@ def texts(name):
     return [b"".join(record.strings).decode() for record in dns.resolver.resolve(name, "TXT")]
 
 
-def connect(recipient):
+def connect(recipient, address=None):
     """Connects to the server that receives mail for an address. For other domains, connects to the site's server, to test relaying."""
     domain = recipient.split("@")[1]
     context = trusted()
@@ -40,7 +40,7 @@ def connect(recipient):
     except dns.resolver.NoAnswer:
         # App names have address records, so the wildcard MX does not apply. The server uses a different name
         host, context.check_hostname = domain, False
-    smtp = smtplib.SMTP(host, 25, local_hostname="smtp.example.net", timeout=30, source_address=(str(dns.resolver.resolve("example.net", "A")[0]), 0))
+    smtp = smtplib.SMTP(host, 25, local_hostname="smtp.example.net", timeout=30, source_address=(address or str(dns.resolver.resolve("example.net", "A")[0]), 0))
     smtp.starttls(context=context)
     return smtp
 
@@ -52,13 +52,13 @@ def policies():
     return {"dmarc": texts("_dmarc.example.org"), "connections": dict(line.split(": ", 1) for line in said.splitlines())}
 
 
-def deliver(messages, sender=SENDER):
+def deliver(messages, sender=SENDER, address=None):
     """Sends messages to the site, and returns the response for each subject. Retries if deferred."""
     said, waiting, deadline = {}, dict(messages), time.time() + 30
     while waiting:
         subject, recipient = next(iter(waiting.items()))
         try:
-            with connect(recipient) as smtp:
+            with connect(recipient, address) as smtp:
                 said[subject] = attempt(smtp, sender, recipient, subject)
         except smtplib.SMTPServerDisconnected as error:
             said[subject] = f"4 {error}"
@@ -115,6 +115,18 @@ def folders_of(user, password, subjects, timeout=30):
         if set(subjects) <= found.keys() or time.time() > deadline:
             return found
         time.sleep(1)
+
+
+def spam_result(user, password, subject):
+    """The spam filter's findings for a delivered message."""
+    client = imap(user, password)
+    for folder in "INBOX", "Junk Mail":
+        client.select(f'"{folder}"', readonly=True)
+        for message in client.fetch("1:*", "(BODY.PEEK[HEADER])")[1]:
+            if isinstance(message, tuple):
+                headers = email.message_from_bytes(message[1], policy=email.policy.default)
+                if headers["Subject"] == subject:
+                    return {name: str(value) for name, value in headers.items() if name.lower().startswith("x-spam")}
 
 
 def received(subject, timeout=30):
