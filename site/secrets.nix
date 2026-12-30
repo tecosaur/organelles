@@ -9,8 +9,8 @@ let
     (lib.attrValues app.secrets
      ++ lib.filter (secret: secret != null) (lib.mapAttrsToList (_: client: client.secret) app.auth.clients)))
     config.site.apps);
-  site-secrets = map (secret: { inherit secret; default-hosts = config.site.hosts; }) (lib.attrValues config.site.secrets);
-  all-secrets = app-secrets ++ site-secrets;
+  all-secrets = app-secrets
+    ++ map (secret: { inherit secret; default-hosts = config.site.hosts; }) (lib.attrValues config.site.secrets);
   hosts-of = { secret, default-hosts }: let
     unit-hosts = lib.optionals (lib.isAttrs secret.units) (lib.concatLists (lib.attrValues secret.units));
   in if secret.hosts != null then lib.unique (secret.hosts ++ unit-hosts)

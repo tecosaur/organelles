@@ -41,7 +41,8 @@ let
       # unfilled outside the flake's final evaluation
       hosts = if listener.hosts == null then [ ] else listener.hosts;
     in listener // { inherit name hosts; clients = client-hosts hosts listener.clients; }) config.site.ports;
-  listeners-here = lib.filter (listener: lib.elem this-host listener.hosts) config.site.listeners;
+  serves = listener: lib.elem this-host listener.hosts;
+  listeners-here = lib.filter serves config.site.listeners;
 
   # The firewall
   opened = exposure: protocol: lib.unique (map (listener: listener.port)
@@ -70,7 +71,6 @@ let
   confined = lib.filter (listener: listener.exposure != "public" && lib.elem "tcp" listener.protocols)
     config.site.listeners;
   units-here = clients: lib.attrNames (lib.filterAttrs (_: hosts: lib.elem this-host hosts) clients);
-  serves = listener: lib.elem this-host listener.hosts;
   # a server may dial its own listener, on its own hosts
   server-here = listener: lib.optional (serves listener && listener.unit != null) listener.unit;
   sliced = lib.unique (lib.concatMap (listener: units-here listener.clients ++ server-here listener) confined);

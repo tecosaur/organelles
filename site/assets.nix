@@ -4,14 +4,9 @@
 # smaller .ico files. See: <https://github.com/oxipng/oxipng/issues/440>.
 
 let
+  # The colours assets are drawn in, replaced with the site's
   primary-standin = "#e66100";
   secondary-standin = "#1c71d8";
-  theme-envs = lib.concatStringsSep " " [
-    "PRIMARY_STANDIN='${primary-standin}'"
-    "SECONDARY_STANDIN='${secondary-standin}'"
-    "PRIMARY_COLOR='${primary}'"
-    "SECONDARY_COLOR='${secondary}'"
-  ];
   # Every app's and module's assets/, each under its folder's name, built by its own build.sh;
   # a favicon.svg beside an app's default.nix counts as one in its assets/
   owners = lib.concatLists (lib.mapAttrsToList (name: dir: let
@@ -50,7 +45,7 @@ in stdenvNoCC.mkDerivation {
     cp ${logo.monochrome} site-root/logo-bw.svg
     cp ${logo.favicon} site-root/favicon.svg
     chmod u+w site-root/*.svg
-    ${theme-envs} bash ${build}
+    PRIMARY_STANDIN='${primary-standin}' SECONDARY_STANDIN='${secondary-standin}' PRIMARY_COLOR='${primary}' SECONDARY_COLOR='${secondary}' bash ${build}
   '';
 
   installPhase = ''
