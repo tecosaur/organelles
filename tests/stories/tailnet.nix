@@ -9,6 +9,7 @@ let
     openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -noenc -keyout $out/key.pem -out request -subj /CN=tailnet
     openssl x509 -req -in request -CA ${../outside/ca.crt} -CAkey ${../outside/ca.key} -days 36500 -out $out/cert.pem \
       -extfile <(echo subjectAltName=DNS:files.${domain},DNS:auth.${domain})
+    cat $out/key.pem >> $out/cert.pem
   '';
 in {
   sites.shared = sites.lone (by-name: with by-name; [
@@ -60,10 +61,9 @@ in {
         assert "already in the tailnet" in alpha.succeed("tailnet-login")
 
     with subtest("Caddy loads a machine's new certificate"):
+        alpha.copy_from_host("${certificate}/cert.pem", "/tmp/cert.pem")
         for name in ["auth", "files"]:
-            for file in ["key.pem", "cert.pem"]:
-                alpha.copy_from_host(f"${certificate}/{file}", f"/tmp/{file}")
-                alpha.succeed(f"cat /tmp/{file} > /var/lib/tailnet-certs/{name}/{file}")
+            alpha.succeed(f"cat /tmp/cert.pem > /var/lib/tailnet-certs/{name}/cert.pem")
         healthy()
 
     with subtest("A shared app and its sign-in are reachable from the tailnet"):

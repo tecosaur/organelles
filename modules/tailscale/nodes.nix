@@ -13,8 +13,8 @@ let
   unit = name: "tailnet-node-${name}";
   socket = name: "/run/${unit name}/tailscaled.sock";
   cert-dir = name: "/var/lib/tailnet-certs/${name}";
+  # Holds the key too, so that Caddy never reads one without the other
   cert = name: "${cert-dir name}/cert.pem";
-  key = name: "${cert-dir name}/key.pem";
   each = f: lib.mkMerge (lib.mapAttrsToList f nodes);
   each-line = f: lib.concatStrings (lib.mapAttrsToList f nodes);
   publish = name: node: pkgs.writeShellApplication {
@@ -39,13 +39,10 @@ let
           echo "<4>The tailnet calls this machine $have, not ${node.domain}: delete the Service or machine with that name, then rename this one"
           sleep 60
         elif ts cert --min-validity=720h --cert-file=cert.new --key-file=key.new ${node.domain}; then
-          chmod 640 cert.new key.new
-          if cmp -s cert.new cert.pem; then
-            rm cert.new key.new
-          else
-            mv key.new key.pem
-            mv cert.new cert.pem
-          fi
+          cat key.new cert.new > cert.pem.new
+          rm key.new cert.new
+          chmod 640 cert.pem.new
+          if cmp -s cert.pem.new cert.pem; then rm cert.pem.new; else mv cert.pem.new cert.pem; fi
           sleep 1d
         else
           sleep 5m
@@ -92,12 +89,12 @@ in {
       deps = [ "users" "groups" ];
       text = each-line (name: node: ''
         install -d -m 0750 -o ${node.user} -g ${caddy.group} ${cert-dir name}
-        if [ ! -s ${cert name} ] || [ ! -s ${key name} ]; then
+        if [ ! -s ${cert name} ]; then
           ${lib.getExe pkgs.openssl} req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
             -subj "/CN=${node.domain}" -addext "subjectAltName=DNS:${node.domain}" \
-            -keyout ${key name} -out ${cert name} 2>/dev/null
-          chown ${node.user}:${caddy.group} ${cert name} ${key name}
-          chmod 640 ${cert name} ${key name}
+            -keyout - 2>/dev/null > ${cert name}
+          chown ${node.user}:${caddy.group} ${cert name}
+          chmod 640 ${cert name}
         fi
       '');
     };
@@ -150,6 +147,8 @@ in {
           description = "Load the tailnet machines' new certificates into Caddy";
           serviceConfig = {
             Type = "oneshot";
+            # The machines renew together, and a change during the reload is missed
+            ExecStartPre = "${pkgs.coreutils}/bin/sleep 3";
             ExecStart = "${config.systemd.package}/bin/systemctl try-reload-or-restart caddy.service";
           };
         };
@@ -197,7 +196,7 @@ in {
       '');
       virtualHosts = each (name: node: let usual = caddy.virtualHosts.${node.domain}; in {
         # Apps on this host connect here, as its hosts file has the name
-        ${node.domain}.extraConfig = lib.mkBefore "tls ${cert name} ${key name}\n";
+        ${node.domain}.extraConfig = lib.mkBefore "tls ${cert name} ${cert name}\n";
         "http://${node.domain}:${toString redirect-port}" = {
           listenAddresses = [ "127.0.0.1" ];
           inherit (usual) logFormat;
