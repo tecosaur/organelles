@@ -16,7 +16,8 @@ in {
     dns = [ "11.0.0.10" ];
     domains = [ "~lan" ];
   };
-  # The root key outside.py signs with
+  # The root key outside.py signs with, also for the last release's Stubby
+  services.stubby.settings.dnssec_trust_anchors = "${../outside/dns-root.key}";
   services.unbound.settings.server.trust-anchor-file = "${../outside/dns-root.key}";
   security.pki.certificateFiles = [ ../outside/ca.crt ];
   virtualisation = { memorySize = lib.mkDefault 4096; cores = 4; diskSize = 8192; };
