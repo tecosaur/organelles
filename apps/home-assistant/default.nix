@@ -4,6 +4,17 @@ let
   app = config.site.apps.home-assistant;
   ha-state = "/var/lib/hass/state";
   ha-state-files = [ "home-assistant_v2.db" "automations.yaml" ];
+  # In configuration.yaml, these last five minutes unless confirmed in the browser
+  http-settings = pkgs.writeText "hass-http.json" (builtins.toJSON {
+    version = 1;
+    key = "http";
+    data = {
+      server_host = [ "127.0.0.1" ];
+      server_port = app.port;
+      use_x_forwarded_for = true;
+      trusted_proxies = [ "127.0.0.1" ];
+    };
+  });
 in {
   site.apps.home-assistant.enabled = true;
 
@@ -32,6 +43,7 @@ in {
     ensure_file "$config_dir/automations.yaml" '[]'
     ensure_file "$config_dir/scripts.yaml" '{}'
     ensure_file "$config_dir/scenes.yaml" '[]'
+    install -D -m 600 ${http-settings} "$config_dir/.storage/http"
   '';
 
   systemd.tmpfiles.rules = [
@@ -81,13 +93,6 @@ in {
       universal-remote-card
     ];
     config = {
-      http = {
-        base_url = app.url;
-        server_host = [ "127.0.0.1" ];
-        server_port = app.port;
-        use_x_forwarded_for = true;
-        trusted_proxies = "127.0.0.1";
-      };
       default_config = {};
       automation = "!include automations.yaml";
       script = "!include scripts.yaml";
