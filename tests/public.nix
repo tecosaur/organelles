@@ -5,6 +5,8 @@
     mail.tcp = [ 25 465 587 993 4190 ];
     sftpgo.tcp = [ 2022 ];
     transmission.tcp = [ 58193 ];
+    # only answers private addresses
+    lan-resolver = { tcp = [ 53 ]; udp = [ 53 ]; };
     # open on every host if the site runs Headscale
     everywhere.headscale = { tcp = [ 40108 ]; udp = [ 40108 ]; };
     units.slimserver = { tcp = [ 3483 9000 9090 ]; udp = [ 3483 5353 ]; };

@@ -2,9 +2,10 @@
 { sites, ... }:
 
 let
-  nas = modules: sites.lone (by-name: with by-name; [ data-mounts ../modules/drive.nix authelia lldap site-root sftpgo ] ++ modules by-name) { server.resolver.local-domains = [ "lan" ]; };
+  nas = modules: sites.lone (by-name: with by-name; [ data-mounts ../modules/drive.nix authelia lldap site-root sftpgo ] ++ modules by-name) { server.resolver = { local-domains = [ "lan" ]; serve-lan = true; }; };
 in {
   every-push = true;
+  internet = { pkgs, ... }: { environment.systemPackages = [ pkgs.dnsutils ]; };
   machine.imports = [ ../modules/drive.nix ];
   sites = {
     # simulates a reinstalled host
@@ -53,6 +54,13 @@ in {
         assert unencrypted() == 0, "lookups went to the router"
         assert lookup("printer.lan") and unencrypted() > 0
         outside.succeed("nft delete table inet router")
+
+    with subtest("Devices on the home network can look names up, and others cannot"):
+        ask = lambda name, source, kind="": outside.succeed(f"dig @11.0.0.1 -b {source} {kind} +tries=1 +time=5 {name}")
+        for kind in "+notcp", "+tcp":
+            assert "11.1.1.1" in ask("device.example.net", "192.168.1.20", kind)
+            assert "status: REFUSED" in ask("device.example.net", "11.0.0.10", kind)
+        assert "status: REFUSED" in ask("unknown.lan", "192.168.1.20")
 
     alpha.succeed("echo kept > /data/home/marker")
     deploy("grown")

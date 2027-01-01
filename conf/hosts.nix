@@ -32,7 +32,10 @@ modules: with modules; {
       modules = [ hardware-oracle ];
     };
     nucleus = {
-      server.resolver.local-domains = [ "lan" ];
+      server.resolver = {
+        local-domains = [ "lan" ];
+        serve-lan = true;
+      };
       apps.llm.remotes = [ "tranquillity.lan:5521" ];
       modules = [
         authelia

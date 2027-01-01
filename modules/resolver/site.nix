@@ -29,5 +29,13 @@
         servers it gives out, usually unencrypted.
       '';
     };
+    serve-lan = lib.mkEnableOption "" // {
+      description = ''
+        Whether to answer other devices on this host's network as well, at any
+        of its private addresses. Names in `local-domains` are refused, as the
+        network's router has to answer those: set this host as the router's own
+        DNS server, rather than each device's. It needs a fixed address.
+      '';
+    };
   };
 }

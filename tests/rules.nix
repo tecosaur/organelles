@@ -111,7 +111,8 @@ in {
 
   public-ports = let
     expected = (import ./public.nix).ports;
-    here = [ expected.site ] ++ lib.attrValues (builtins.intersectAttrs apps expected) ++ lib.attrValues (builtins.intersectAttrs services expected.units)
+    here = [ expected.site ] ++ lib.optional config.site.server.resolver.serve-lan expected.lan-resolver
+      ++ lib.attrValues (builtins.intersectAttrs apps expected) ++ lib.attrValues (builtins.intersectAttrs services expected.units)
       ++ lib.attrValues (lib.filterAttrs (name: _: config.site.apps.${name}.enabled) expected.everywhere);
     allowed = protocol: lib.concatMap (opened: opened.${protocol} or [ ]) here;
     compare = protocol: open: map (port: "${protocol} ${toString port} is public, but not listed in tests/public.nix")
