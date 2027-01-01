@@ -11,12 +11,4 @@
     everywhere.headscale = { tcp = [ 40108 ]; udp = [ 40108 ]; };
     units.slimserver = { tcp = [ 3483 9000 9090 ]; udp = [ 3483 5353 ]; };
   };
-  without-sign-in = {
-    authelia = "provides the sign-in";
-    gatus = "public status page";
-    home-assistant = "has its own accounts, which its mobile apps require";
-    koito = "public profile; editing requires its own login";
-    lldap = "has its own login, so that it works without Authelia";
-    syncthing = "has its own login, using LLDAP";
-  };
 }

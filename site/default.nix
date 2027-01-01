@@ -132,6 +132,15 @@ in {
         '';
       };
     };
+    rule-exceptions = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
+      default = { };
+      example = { signed-in."noticeboard: is accessible without signing in" = "anyone may read it"; };
+      description = ''
+        Problems that `nix flake check` reports but are intended, by rule, each
+        with the reason.
+      '';
+    };
     well-known = lib.mkOption {
       type = lib.types.attrsOf lib.types.str;
       default = { };

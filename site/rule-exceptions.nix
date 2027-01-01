@@ -15,4 +15,12 @@
   proxied-names = {
     "transmission: has a non-web public port, which a DNS proxy would block; set proxyable = false" = "peers get its address from trackers, not DNS";
   };
+  signed-in = {
+    "authelia: is accessible without signing in" = "provides the sign-in";
+    "gatus: is accessible without signing in" = "public status page";
+    "home-assistant: is accessible without signing in" = "has its own accounts, which its mobile apps require";
+    "koito: is accessible without signing in" = "public profile; editing requires its own login";
+    "lldap: is accessible without signing in" = "has its own login, so that it works without Authelia";
+    "syncthing: is accessible without signing in" = "has its own login, using LLDAP";
+  };
 }

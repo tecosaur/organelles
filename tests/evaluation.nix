@@ -3,10 +3,7 @@
 
 let
   rules = import ./rules.nix { inherit lib; };
-  exceptions = import ./exceptions.nix;
-  broken-in = config: lib.concatLists (lib.mapAttrsToList (rule: broken:
-    map (problem: "${config.site.server.host}: ${rule}: ${problem}") (lib.subtractLists (lib.attrNames (exceptions.${rule} or { })) broken))
-    (rules config));
+  broken-in = import ../site/broken-rules.nix { inherit lib rules; };
   evaluates = system: builtins.unsafeDiscardStringContext system.config.system.build.toplevel.drvPath;
   check = name: site: let
     systems = lib.attrValues site.nixosConfigurations;

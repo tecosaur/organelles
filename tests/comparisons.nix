@@ -44,4 +44,11 @@ in lib.mapAttrs (name: problems: if problems == [ ] then pkgs.writeText name "" 
   tinkered = let config = config-of sites.tinkered; in
     lib.optional (!lib.any (endpoint: endpoint.name == "Noticeboard") config.services.gatus.settings.external-endpoints) "the site's own app is not on its status page"
     ++ lib.optional (config.systemd.services.librespeed.description != "The site's own speed test") "the site's own speedtest does not replace the default one";
+
+  excused = let
+    broken-in = exceptions: import ../site/broken-rules.nix { inherit lib; } (config-of (sites.lone
+      (_: [ { systemd.tmpfiles.rules = [ "d /var/lib/shared 0777 root root -" ]; } ]) { rule-exceptions = exceptions; }));
+    problem = "tmpfiles: /var/lib/shared is world-writable";
+  in lib.optional (broken-in { } != [ "alpha: world-writable: ${problem}" ]) "a broken rule is not reported"
+    ++ lib.optional (broken-in { world-writable.${problem} = "a test"; } != [ ]) "site.rule-exceptions does not excuse a problem";
 }

@@ -99,6 +99,14 @@ let
     printf '%s\n' ${lib.escapeShellArgs problems} >&2
     exit 1
   '');
+  rules-followed = let
+    broken-in = import ./broken-rules.nix { inherit (nixpkgs) lib; };
+    problems = nixpkgs.lib.concatMap (system: broken-in system.config) (builtins.attrValues self.nixosConfigurations);
+  in nixpkgs.legacyPackages.x86_64-linux.runCommand "rules-followed" { } (if problems == [ ] then "touch $out" else ''
+    printf '%s\n' ${nixpkgs.lib.escapeShellArgs problems} >&2
+    echo 'If one is intended, add it to site.rule-exceptions.<rule>, with the reason' >&2
+    exit 1
+  '');
 in flake-utils-plus.lib.mkFlake {
   inherit self inputs;
 
@@ -159,5 +167,5 @@ in flake-utils-plus.lib.mkFlake {
   });
 
   checks = builtins.mapAttrs (system: deployLib: deployLib.deployChecks self.deploy
-    // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") { inherit secrets-declared; }) inputs.deploy-rs.lib;
+    // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") { inherit secrets-declared rules-followed; }) inputs.deploy-rs.lib;
 }
