@@ -3,6 +3,8 @@
 {
   time.timeZone = "UTC";
 
+  services.resolved.enable = true;
+
   services.journald.settings.Journal = {
     SystemMaxUse = "1G";
     SystemMaxFileSize = "100M";

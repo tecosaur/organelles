@@ -14,7 +14,6 @@ in {
     address = [ "11.0.0.${number}/24" "2a11::${number}/64" ];
     gateway = [ "11.0.0.10" "2a11::10" ];
     dns = [ "11.0.0.10" ];
-    domains = [ "~lan" ];
   };
   # The root key outside.py signs with, also for the last release's Stubby
   services.stubby.settings.dnssec_trust_anchors = "${../outside/dns-root.key}";

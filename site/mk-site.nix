@@ -22,6 +22,7 @@ let
     high-availability
     mail-relay
     meilisearch
+    resolver
     status
     system
     tailscale

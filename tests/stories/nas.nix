@@ -2,7 +2,7 @@
 { sites, ... }:
 
 let
-  nas = modules: sites.lone (by-name: with by-name; [ data-mounts ../modules/drive.nix authelia lldap site-root sftpgo ] ++ modules by-name) { };
+  nas = modules: sites.lone (by-name: with by-name; [ data-mounts ../modules/drive.nix authelia lldap site-root sftpgo ] ++ modules by-name) { server.resolver.local-domains = [ "lan" ]; };
 in {
   every-push = true;
   machine.imports = [ ../modules/drive.nix ];

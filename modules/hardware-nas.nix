@@ -96,8 +96,6 @@
       [ "lo" ] ++ (if config.services.tailscale.enable then [ "tailscale0" ] else []);
     networks."10-uplink" = {
       matchConfig.Name = "enp101s0";
-      # The router answers for names on the home network, without TLS
-      domains = [ "~lan" ];
       routes = [ { Gateway = "_ipv6ra"; } ];
       networkConfig = {
         DHCP = "yes";
