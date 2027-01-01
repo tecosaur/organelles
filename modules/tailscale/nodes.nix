@@ -14,7 +14,7 @@ let
   socket = name: "/run/${unit name}/tailscaled.sock";
   cert-dir = name: "/var/lib/tailnet-certs/${name}";
   # Holds the key too, so that Caddy never reads one without the other
-  cert = name: "${cert-dir name}/cert.pem";
+  cert = name: "${cert-dir name}/key-and-cert.pem";
   each = f: lib.mkMerge (lib.mapAttrsToList f nodes);
   each-line = f: lib.concatStrings (lib.mapAttrsToList f nodes);
   publish = name: node: pkgs.writeShellApplication {
@@ -39,10 +39,10 @@ let
           echo "<4>The tailnet calls this machine $have, not ${node.domain}: delete the Service or machine with that name, then rename this one"
           sleep 60
         elif ts cert --min-validity=720h --cert-file=cert.new --key-file=key.new ${node.domain}; then
-          cat key.new cert.new > cert.pem.new
+          cat key.new cert.new > both.new
           rm key.new cert.new
-          chmod 640 cert.pem.new
-          if cmp -s cert.pem.new cert.pem; then rm cert.pem.new; else mv cert.pem.new cert.pem; fi
+          chmod 640 both.new
+          if cmp -s both.new key-and-cert.pem; then rm both.new; else mv both.new key-and-cert.pem; fi
           sleep 1d
         else
           sleep 5m
