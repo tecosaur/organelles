@@ -48,7 +48,7 @@ in rec {
     admins = [ "ada" ];
     storage.primary.alpha = 1000000000;
   };
-  relayed.mail.relay = { host = "smtp.example.net"; username = "alpha"; spf = "include:example.net"; from = "alpha@example.net"; };
+  relayed.mail.relay = { host = "smtp.example.net"; username.secret = "mail-relay-username"; spf = "include:example.net"; from = "alpha@example.net"; };
 
   # comparisons.nix checks that every pair of options appears in one of these
   shapes = let

@@ -61,7 +61,8 @@ let
     inherit (config.site.mail) contact;
     web-ui = { bundle = "file://${package.webui}/webui.zip"; client-id = oidc.web-ui-client; };
     relay = if relay == null then null else {
-      inherit (relay) host port username;
+      inherit (relay) host port;
+      username = if lib.isString relay.username then relay.username else "@relay-username@";
       secret-file = credential app.secrets.stalwart-relay;
     };
   });
@@ -82,6 +83,7 @@ let
     http-port = app.port;
     recovery-port = app.ports.stalwart-recovery.port;
     spamhaus-key-file = if has-spamhaus-key then credential app.secrets.spamhaus-key else "/dev/null";
+    relay-username-file = if app.secrets ? mail-relay-username then credential app.secrets.mail-relay-username else "/dev/null";
   };
   start = pkgs.writeShellApplication {
     name = "stalwart-start";

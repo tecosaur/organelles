@@ -146,6 +146,14 @@ rec {
       };
     };
   });
+  # For a setting that some sites would rather not publish
+  str-or-secret = with lib.types; either str (submodule {
+    options.secret = lib.mkOption {
+      type = str;
+      example = "mail-relay-username";
+      description = "The secret to read it from, by its file's name in secrets/credentials, less .age";
+    };
+  });
   # The named things an app declares, each its own option, so other modules add to one
   # rather than replace them all
   declared = type: values: lib.types.submodule {

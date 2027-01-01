@@ -238,9 +238,9 @@ in {
     server = {
       admin = {
         hashedPassword = lib.mkOption {
-          type = lib.types.str;
+          type = site-lib.str-or-secret;
           default = "";
-          description = "Hashed password for the admin user";
+          description = "The admin user's password, hashed";
         };
         authorizedKeys = lib.mkOption {
           type = lib.types.listOf lib.types.str;
@@ -294,7 +294,9 @@ in {
     site.secrets = lib.listToAttrs (map (host: lib.nameValuePair "wg-${host}" {
       kind = "key"; generate = "wireguard"; recipients = [ host ];
       group = "systemd-network"; mode = "0640";
-    }) config.site.hosts);
+    }) config.site.hosts) // lib.optionalAttrs (lib.isAttrs config.site.server.admin.hashedPassword) {
+      admin-password-hash = { kind = "credential"; file-name = config.site.server.admin.hashedPassword.secret; description = "The admin user's password, as hashed by `mkpasswd`"; };
+    };
     assertions = let
       subdomains = lib.mapAttrsToList (name: app: { inherit name; inherit (app) subdomain; })
         (lib.filterAttrs (_: app: app.enabled) config.site.apps);

@@ -168,15 +168,18 @@ in {
     secrets = let
       stalwart.stalwart = config.site.databases.hosts;
       blobs.${blob-client} = config.site.databases.hosts;
-      inherit (config.site.mail) addressing storage;
+      inherit (config.site.mail) addressing relay storage;
+      relay-units = if hosted then stalwart else { mail-relay = config.site.hosts; };
       clusters = lib.filterAttrs (_: capacity: capacity != { }) { inherit (storage) primary overflow; };
       meshed = lib.filterAttrs (_: capacity: lib.length (lib.attrNames capacity) > 1) clusters;
-    in lib.mapAttrs (name: secret: secret // { file-name = name; }) (lib.optionalAttrs (config.site.mail.relay != null) {
+    in lib.mapAttrs (name: secret: { file-name = name; } // secret) (lib.optionalAttrs (relay != null) {
       stalwart-relay = {
         kind = "credential";
-        description = "The password at the mail relay, ${config.site.mail.relay.host}";
-        units = if hosted then stalwart else { mail-relay = config.site.hosts; };
+        description = "The password at the mail relay, ${relay.host}";
+        units = relay-units;
       };
+    } // lib.optionalAttrs (relay != null && lib.isAttrs relay.username) {
+      mail-relay-username = { kind = "credential"; file-name = relay.username.secret; description = "The username at the mail relay, ${relay.host}"; units = relay-units; };
     } // lib.optionalAttrs hosted ({
       bulwark-session = { kind = "key"; generate = "rand"; units = [ "bulwark" ]; };
       meilisearch-stalwart = { kind = "key"; generate = "meilisearch"; units = stalwart; };
@@ -270,7 +273,8 @@ in {
             description = "The relay's submission port: 465 for implicit TLS, otherwise STARTTLS";
           };
           username = mkOption {
-            type = types.str;
+            type = site-lib.str-or-secret;
+            example = { secret = "mail-relay-username"; };
             description = "Who the relay is signed in to as";
           };
           spf = mkOption {

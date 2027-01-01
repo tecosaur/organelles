@@ -23,7 +23,7 @@ let
     tls on
     tls_starttls ${if relay.port == 465 then "off" else "on"}
     auth on
-    user ${relay.username}
+    ${lib.optionalString (lib.isString relay.username) "user ${relay.username}"}
     passwordeval "cat ${secrets.stalwart-relay.credentials.mail-relay}"
     ${lib.optionalString (relay.from != null) ''
       from ${relay.from}
@@ -45,7 +45,7 @@ in {
       serviceConfig = {
         # %%F is msmtpd's envelope sender, escaped for systemd
         ExecStart = "${msmtp}/bin/msmtpd --port=${toString ports.submission-local.port} --log=syslog "
-          + "--command='${msmtp}/bin/msmtp --file=${account} --from=%%F --'";
+          + "--command='${msmtp}/bin/msmtp --file=${account} ${lib.optionalString (lib.isAttrs relay.username) ''--user="$(cat ${secrets.mail-relay-username.credentials.mail-relay})" ''}--from=%%F --'";
         DynamicUser = true;
         Restart = "on-failure";
       };

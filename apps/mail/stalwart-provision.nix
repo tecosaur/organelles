@@ -14,6 +14,7 @@
   http-port,
   recovery-port,
   spamhaus-key-file,
+  relay-username-file,
 }:
 let
   local-url = "http://127.0.0.1:${toString http-port}";
@@ -40,8 +41,9 @@ pkgs.writeShellApplication {
     acme='.object == "AcmeProvider" or .object == "DnsServer"
       or (.object == "Domain" and any(.value[]; .certificateManagement."@type"? == "Automatic"))'
     settings="$RUNTIME_DIRECTORY/settings.ndjson" acme_ops="$RUNTIME_DIRECTORY/acme.ndjson"
-    jq -c --rawfile key ${spamhaus-key-file} \
-      "select(($acme) | not) | walk(if type == \"string\" then sub(\"@spamhaus-key@\"; \$key | rtrimstr(\"\n\")) else . end)" \
+    jq -c --rawfile key ${spamhaus-key-file} --rawfile username ${relay-username-file} \
+      "select(($acme) | not) | walk(if type == \"string\" then sub(\"@spamhaus-key@\"; \$key | rtrimstr(\"\n\"))
+        | sub(\"@relay-username@\"; \$username | rtrimstr(\"\n\")) else . end)" \
       "$all_settings" >"$settings"
     jq -c "select($acme)" "$all_settings" >"$acme_ops"
     export XDG_CACHE_HOME="$CACHE_DIRECTORY"

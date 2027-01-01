@@ -20,7 +20,7 @@ in {
   sites = {
     inherit plain;
     addressed = with-mail addressed;
-    relayed = with-mail (addressed // { relay = { host = "smtp.example.net"; username = "alpha"; spf = "include:example.net"; }; });
+    relayed = with-mail (addressed // { relay = { host = "smtp.example.net"; username.secret = "mail-relay-username"; spf = "include:example.net"; }; });
   };
   script = ''
     mail_client = "${client}"

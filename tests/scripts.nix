@@ -57,6 +57,7 @@ in {
   # Listed explicitly, to catch sites asking for secrets they do not use
   secrets-small = first-run sites.shapes.lone-tailnet-relayed {
     used = [
+      "credentials/mail-relay-username.age"
       "credentials/stalwart-relay.age"
       "keys/authelia-jwt.age"
       "keys/authelia-oidc-hmac.age"
