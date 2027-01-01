@@ -9,7 +9,8 @@ framework:
 
 let
   inherit (framework) nixpkgs flake-utils-plus agenix;
-  inputs = framework // { inherit self; };
+  # Ours override the site's, as the modules here rely on them
+  inputs = self.inputs // framework // { inherit self; };
   site-lib = import ./lib.nix { inherit (nixpkgs) lib; inherit secrets modules; };
   site-conf = import ./conf.nix conf;
   # What every site needs, each doing nothing where nothing calls for it; a site chooses the rest in

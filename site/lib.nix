@@ -20,12 +20,19 @@ rec {
     publicKeys = [ recipients.admin ]
       ++ map (host: recipients.hosts.${host}) (if secret.recipients == null then site.hosts else secret.recipients);
   }) site.secret-files;
+  modules-in = roots: lib.mergeAttrsList (map (root:
+    lib.mapAttrs' (entry: _: lib.nameValuePair (lib.removeSuffix ".nix" entry) (root + "/${entry}")) (builtins.readDir root)) roots);
+  # For a site's own module to import the one it replaces
+  originals = modules-in [ ../apps ../modules ];
   # Every app and module by name, the site's own replacing any here of the same name
-  modules-by-name = lib.mergeAttrsList (map (root:
-    lib.mapAttrs' (entry: _: lib.nameValuePair (lib.removeSuffix ".nix" entry) (root + "/${entry}")) (builtins.readDir root))
-    ([ ../apps ../modules ] ++ modules));
+  modules-by-name = originals // modules-in modules;
+  # The original, where a site's own module lacks these files
+  with-file = files: name: module: if originals ? ${name} && !lib.any (file: builtins.pathExists (module + file)) files
+    then originals.${name} else module;
   # The metadata of each, whether or not any host runs it
-  site-modules = lib.filter builtins.pathExists (map (module: module + "/site.nix") (lib.attrValues modules-by-name));
+  site-modules = lib.filter builtins.pathExists (map (module: module + "/site.nix")
+    (lib.attrValues (lib.mapAttrs (with-file [ "/site.nix" ]) modules-by-name)));
+  asset-folders = lib.mapAttrs (with-file [ "/assets" "/favicon.svg" ]) modules-by-name;
   secret-dirs = { key = "keys"; credential = "credentials"; password = "passwords"; oidc = "oidc"; };
   # The shape every secret is declared in
   secret = { prefix ? null, kind ? null, file-name ? null, as ? null }: lib.types.submodule ({ name, config, ... }: {

@@ -5,7 +5,7 @@ let
     primary = config.site.accent.primary;
     secondary = config.site.accent.secondary;
     inherit (config.site) logo;
-    inherit (site-lib) modules-by-name;
+    modules-by-name = site-lib.asset-folders;
   };
 in {
   imports = [ ./network.nix ./secrets.nix ];
