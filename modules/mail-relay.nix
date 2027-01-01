@@ -24,7 +24,7 @@ let
     tls_starttls ${if relay.port == 465 then "off" else "on"}
     auth on
     ${lib.optionalString (lib.isString relay.username) "user ${relay.username}"}
-    passwordeval "cat ${secrets.stalwart-relay.credentials.mail-relay}"
+    passwordeval "cat ${secrets.mail-relay-password.credentials.mail-relay}"
     ${lib.optionalString (relay.from != null) ''
       from ${relay.from}
       allow_from_override off

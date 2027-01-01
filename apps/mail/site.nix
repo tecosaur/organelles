@@ -173,7 +173,7 @@ in {
       clusters = lib.filterAttrs (_: capacity: capacity != { }) { inherit (storage) primary overflow; };
       meshed = lib.filterAttrs (_: capacity: lib.length (lib.attrNames capacity) > 1) clusters;
     in lib.mapAttrs (name: secret: { file-name = name; } // secret) (lib.optionalAttrs (relay != null) {
-      stalwart-relay = {
+      mail-relay-password = {
         kind = "credential";
         description = "The password at the mail relay, ${relay.host}";
         units = relay-units;
@@ -303,7 +303,7 @@ in {
       description = ''
         The smarthost all outbound mail goes through, or null to deliver
         directly. Without `domains`, apps' mail goes straight to it, or
-        nowhere if this is null. Its password is secrets/credentials/stalwart-relay.age.
+        nowhere if this is null. Its password is secrets/credentials/mail-relay-password.age.
       '';
     };
     connections = mkOption {

@@ -63,7 +63,7 @@ let
     relay = if relay == null then null else {
       inherit (relay) host port;
       username = if lib.isString relay.username then relay.username else "@relay-username@";
-      secret-file = credential app.secrets.stalwart-relay;
+      secret-file = credential app.secrets.mail-relay-password;
     };
   });
   has-spamhaus-key = builtins.pathExists app.secrets.spamhaus-key.file;
