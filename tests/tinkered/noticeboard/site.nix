@@ -10,4 +10,8 @@
     health.path = "/";
     auth.access = { };
   };
+  config.site.apps = {
+    lldap.clients = [ "noticeboard" ];
+    sftpgo.secrets.admin-password.units = [ "noticeboard" ];
+  };
 }

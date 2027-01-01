@@ -22,7 +22,7 @@ in rec {
   made-by = mkSite: make-site { inherit mkSite; };
   site-at = modified: make-site { inherit modified; };
   tinkered = make-site { modules = [ ./tinkered ]; } (lone (by-name: with by-name; [
-    authelia lldap memos noticeboard speedtest { services.journald.settings.Journal.SystemMaxUse = lib.mkForce "200M"; }
+    authelia lldap memos noticeboard sftpgo speedtest { services.journald.settings.Journal.SystemMaxUse = lib.mkForce "200M"; }
   ]) { }).conf;
   # A site with one host, alpha, using Cloudflare for DNS
   lone = modules: settings: site {

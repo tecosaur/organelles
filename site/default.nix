@@ -277,13 +277,15 @@ in {
   };
 
   config = {
-    site.apps = lib.mapAttrs (name: _: let
+    site.apps = lib.mapAttrs (name: option: let
       app = config.site.apps.${name};
       domain = "${app.subdomain}.${config.site.domain}";
       client-hosts = lib.optionals (lib.isAttrs app.clients) (lib.concatLists (lib.attrValues app.clients));
     in {
       inherit domain;
       url = "https://${domain}";
+      # Defined, as other modules' additions would replace a default
+      clients = lib.mkIf (option.clients.default != [ ]) option.clients.default;
       # every host's Caddy proxies to each instance
       exposure = lib.mkOptionDefault (if lib.length app.hosts > 1 || lib.subtractLists app.hosts client-hosts != [ ] then "mesh" else "local");
     }) options.site.apps;

@@ -44,7 +44,8 @@ in lib.mapAttrs (name: problems: if problems == [ ] then pkgs.writeText name "" 
   tinkered = let config = config-of sites.tinkered; in
     lib.optional (!lib.any (endpoint: endpoint.name == "Noticeboard") config.services.gatus.settings.external-endpoints) "the site's own app is not on its status page"
     ++ lib.optional (config.systemd.services.librespeed.description != "The site's own speed test") "the site's own speedtest does not replace the default one"
-    ++ lib.optional (config.systemd.services.memos.serviceConfig.Nice or null != 5 || config.site.apps.memos.name != "Memos") "the site's own memos does not build on the original";
+    ++ lib.optional (config.systemd.services.memos.serviceConfig.Nice or null != 5 || config.site.apps.memos.name != "Memos") "the site's own memos does not build on the original"
+    ++ lib.optional (!lib.elem "lldap-groups" config.site.apps.lldap.clients) "the site's own app replaces LLDAP's clients instead of adding to them";
 
   excused = let
     broken-in = exceptions: import ../site/broken-rules.nix { inherit lib; } (config-of (sites.lone

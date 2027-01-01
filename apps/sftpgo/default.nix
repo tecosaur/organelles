@@ -142,7 +142,7 @@ in {
     serviceConfig = {
       ExecStart = lib.mkForce (pkgs.writeShellScript "sftpgo-start" ''
         export SFTPGO_DEFAULT_ADMIN_USERNAME="${admin-user}"
-        export SFTPGO_DEFAULT_ADMIN_PASSWORD="$(< ${app.secrets.admin-password.credential})"
+        export SFTPGO_DEFAULT_ADMIN_PASSWORD="$(< ${app.secrets.admin-password.credentials.sftpgo})"
         exec ${lib.getExe' config.services.sftpgo.package "sftpgo"} serve ${utils.escapeSystemdExecArgs config.services.sftpgo.extraArgs}
       '');
       UMask = lib.mkForce "0007";
